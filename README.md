@@ -40,10 +40,11 @@ cmake --build build && ctest --test-dir build
 python3 .sdk/openrac-mod-sdk-1.42.0/tools/package_mod.py build/package/encore -o dist
 ```
 
-Or pass `-DOPENRAC_SDK=<OpenRAC>/sdk` to build against an OpenRAC checkout. The SDK template's
-release workflow is in `.github/workflows/build.yml`: push this folder to a GitHub repository and
-tag it `v0.3.0` to build Windows, Linux, macOS and Android and publish the release, which players
-install by pasting the repository's link in the launcher.
+Or pass `-DOPENRAC_SDK=<OpenRAC>/sdk` to build against an OpenRAC checkout.
+
+There's no CI yet. When you want release builds for every platform, copy the SDK template's
+workflow (`sdk/template/.github/workflows/build.yml` in OpenRAC) to `.github/workflows/` and push a
+`v0.3.0` tag. Players can then install by pasting the repository's link in the launcher.
 
 ## Tests
 
