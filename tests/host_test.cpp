@@ -1,0 +1,232 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Loads the built mod library into a fake OpenRAC (a game memory of zeros, the hooks and callbacks
+// it asks for, a pretend moby table) and plays the scenarios the real game would: landing on a
+// planet, a boss's first update, a boss's death, the Rematch now key, the pause menu.
+#include <dlfcn.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "openrac/keys.h"
+#include "openrac/openrac_mod.h"
+
+static int failures = 0;
+#define CHECK(cond)                                                     \
+    do {                                                                \
+        if (!(cond)) {                                                  \
+            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+            ++failures;                                                 \
+        } else {                                                        \
+            std::printf("PASS %s\n", #cond);                            \
+        }                                                               \
+    } while (0)
+
+// NTSC-U v1.01's places (src/encore.cpp).
+constexpr uint32_t STORY = 0x1395B8, MAP = 0x1A79F0, GROUPS = 0x19B2E8, COUNTS = 0x19B4A8, MOBYS = 0x1B1B5C;
+constexpr uint32_t TABLE = 0x00800000;  // where the pretend moby table lives
+
+static std::vector<uint8_t> memory(32u << 20);
+static std::map<std::string, std::string> settings = {
+    {"rematch", "off"}, {"learn", "true"}, {"learn_key", "F9"}, {"rematch_key", "F8"},
+    {"learned", ""}, {"verbose", "true"},
+};
+static std::map<std::string, void*> hooks;
+static std::vector<std::pair<openrac_frame_fn, void*>> frames;
+static std::pair<openrac_pad_fn, void*> pad{};
+static openrac_moby_update_fn gate = nullptr;
+static openrac_ui_fn page_fn = nullptr;
+static void* page_user = nullptr;
+static std::string pause_label, notice_text, last_question;
+static int travelled = -2, phase = OPENRAC_PLAY_PLAYING;
+static openrac_input input_state{};
+
+template <class T> static void poke(uint32_t a, T v) { std::memcpy(&memory[a], &v, sizeof v); }
+template <class T> static T peek(uint32_t a) { T v; std::memcpy(&v, &memory[a], sizeof v); return v; }
+
+static int32_t level_load_original(int32_t, int32_t) { return 1; }
+static void record_death_original(uint32_t, int32_t, int32_t) {}
+
+static void load_level(int level, int resume = 0) {
+    poke<int32_t>(MAP, level);
+    auto fn = reinterpret_cast<int32_t (*)(int32_t, int32_t)>(hooks.at("rac2.level.load"));
+    fn(0, resume);
+}
+
+static void tick(int n = 1) {
+    for (int i = 0; i < n; ++i) {
+        for (auto& [fn, user] : frames) fn(user);
+        std::memset(input_state.keys, 0, sizeof input_state.keys);
+    }
+}
+
+// A moby in table slot `slot`: class, group, uid, state 0 (not updated yet).
+static uint32_t place(int slot, int oclass, int group, int uid) {
+    const uint32_t m = TABLE + slot * 0x100u;
+    std::memset(&memory[m], 0, 0x100);
+    poke<uint16_t>(m + 0xAA, static_cast<uint16_t>(oclass));
+    poke<uint8_t>(m + 0xB0, static_cast<uint8_t>(group));
+    poke<int16_t>(m + 0xB2, static_cast<int16_t>(uid));
+    poke<uint32_t>(MOBYS, TABLE);
+    poke<uint32_t>(MOBYS + 8, TABLE + 64 * 0x100u);
+    return m;
+}
+
+static void press(const char* key) {
+    input_state.keys[openrac_bind_from_name(key)] = OPENRAC_KEY_PRESSED;
+    tick();
+}
+
+static void ui(uint32_t kind, int item = -1, int value = 0, uint32_t tag = 0) {
+    openrac_ui_event e{};
+    e.size = sizeof e;
+    e.kind = kind;
+    e.item = item;
+    e.value = value;
+    e.tag = tag;
+    page_fn(page_user, 0, &e);
+}
+
+int main(int argc, char** argv) {
+    if (argc < 2) return 2;
+    void* lib = dlopen(argv[1], RTLD_NOW);
+    if (!lib) { std::printf("dlopen: %s\n", dlerror()); return 2; }
+    auto load = reinterpret_cast<int (*)(const openrac_api*, openrac_mod*)>(dlsym(lib, "openrac_mod_load"));
+
+    static openrac_api api{};
+    api.size = sizeof api;
+    api.api_major = OPENRAC_MOD_API_MAJOR;
+    api.api_minor = 60;
+    api.game = "rac2";
+    api.version = "ntsc";
+    api.memory = memory.data();
+    api.log = [](openrac_mod*, int, const char* t) { std::printf("  [log] %s\n", t); };
+    api.fail = [](openrac_mod*, const char* r) { std::printf("  [fail] %s\n", r); };
+    api.setting_bool = [](openrac_mod*, const char* k) { return settings[k] == "true" ? 1 : 0; };
+    api.setting_string = [](openrac_mod*, const char* k) { return settings[k].c_str(); };
+    api.setting_set_string = [](openrac_mod*, const char* k, const char* v) { settings[k] = v; return OPENRAC_HOOK_OK; };
+    api.on_settings = [](openrac_mod*, openrac_frame_fn, void*) { return OPENRAC_HOOK_OK; };
+    api.hook = [](openrac_mod*, const char* name, const char*, void* repl, void** original) {
+        hooks[name] = repl;
+        *original = std::string(name) == "rac2.level.load" ? reinterpret_cast<void*>(&level_load_original)
+                                                           : reinterpret_cast<void*>(&record_death_original);
+        return OPENRAC_HOOK_OK;
+    };
+    api.on_frame = [](openrac_mod*, openrac_frame_fn fn, void* u) { frames.push_back({fn, u}); return 0; };
+    api.on_pad = [](openrac_mod*, openrac_pad_fn fn, void* u) { pad = {fn, u}; return 0; };
+    api.input = []() -> const openrac_input* { return &input_state; };
+    api.play_status = [](openrac_play_status* s) { s->phase = phase; s->level = peek<int32_t>(MAP); return OPENRAC_HOOK_OK; };
+    api.play_travel = [](openrac_mod*, int level) { travelled = level; return OPENRAC_HOOK_OK; };
+    api.play_skip = [](openrac_mod*) { return OPENRAC_HOOK_OK; };
+    api.play_notice = [](openrac_mod*, const char* t) { notice_text = t ? t : ""; return OPENRAC_HOOK_OK; };
+    api.on_moby_update = [](openrac_mod*, openrac_moby_update_fn fn, void*) { gate = fn; return OPENRAC_HOOK_OK; };
+    api.ui_page = [](openrac_mod*, uint32_t, openrac_ui_fn fn, void* u) { page_fn = fn; page_user = u; return 0; };
+    api.ui_set = [](openrac_mod*, int, const openrac_ui_content*) { return OPENRAC_HOOK_OK; };
+    api.ui_open = [](openrac_mod*, int) { return OPENRAC_HOOK_OK; };
+    api.ui_sound = [](openrac_mod*, int) { return OPENRAC_HOOK_OK; };
+    api.ui_cursor = [](openrac_mod*, int, int) { return 0; };
+    api.ui_confirm = [](openrac_mod*, int, const char* q, uint32_t) { last_question = q; return OPENRAC_HOOK_OK; };
+    api.ui_pause_item = [](openrac_mod*, const char* label, int) { pause_label = label; return OPENRAC_HOOK_OK; };
+
+    static char handle[64];
+    CHECK(load(&api, reinterpret_cast<openrac_mod*>(handle)) == 0);
+    CHECK(hooks.count("rac2.level.load") && hooks.count("rac2.moby.record_death"));
+    CHECK(gate != nullptr && page_fn != nullptr && pause_label == "Boss rematch");
+
+    // 1. Rematch off: landing on Snivelak with the boss beaten leaves him beaten.
+    poke<uint8_t>(STORY + 0x83, 2);
+    load_level(16);
+    CHECK(peek<uint8_t>(STORY + 0x83) == 2);
+
+    // 2. Rematch now (F8) on Snivelak: travel to the same level, whose load resets the boss.
+    press("F8");
+    CHECK(travelled == 16);
+    load_level(16);
+    CHECK(peek<uint8_t>(STORY + 0x83) == 0);
+
+    // 3. Endako, Rematch now from the pause menu: the boss's group bit is cleared at his first update.
+    travelled = -2;
+    load_level(3);
+    const uint32_t boss = place(5, 3210, 0x86, 77);  // group 6 (bit 7 of the byte is masked off)
+    poke<uint8_t>(GROUPS + 3 * 16 + 6, 0x80);
+    ui(OPENRAC_UI_SHOW);
+    ui(OPENRAC_UI_CHOOSE, 0);
+    CHECK(last_question.find("fight its boss again") != std::string::npos);
+    ui(OPENRAC_UI_ANSWER, -1, 1, 1);
+    CHECK(travelled == 3);
+    load_level(3);
+    CHECK(peek<uint8_t>(GROUPS + 3 * 16 + 6) == 0x80);  // still set until he updates
+    gate(nullptr, 5, OPENRAC_MOBY_BEFORE);
+    CHECK(peek<uint8_t>(GROUPS + 3 * 16 + 6) == 0x00);
+    CHECK(notice_text.find("back for a rematch") != std::string::npos);
+    // Only his first update: once he runs, a later done bit stays.
+    poke<uint8_t>(boss + 0x20, 1);
+    poke<uint8_t>(GROUPS + 3 * 16 + 6, 0x80);
+    gate(nullptr, 5, OPENRAC_MOBY_BEFORE);
+    CHECK(peek<uint8_t>(GROUPS + 3 * 16 + 6) == 0x80);
+
+    // 4. A non-boss class on Endako is never touched; nor is the boss on a planet not armed.
+    place(6, 2169, 2, 10);
+    poke<uint8_t>(GROUPS + 3 * 16 + 2, 0x80);
+    gate(nullptr, 6, OPENRAC_MOBY_BEFORE);
+    CHECK(peek<uint8_t>(GROUPS + 3 * 16 + 2) == 0x80);
+    load_level(4);
+    load_level(3);  // rematch off: a plain landing
+    place(5, 3210, 6, 77);
+    poke<uint8_t>(GROUPS + 3 * 16 + 6, 0x80);
+    gate(nullptr, 5, OPENRAC_MOBY_BEFORE);
+    CHECK(peek<uint8_t>(GROUPS + 3 * 16 + 6) == 0x80);
+
+    // 5. Rematch setting "all" on Oozla: Swamp Monster I comes back by its group with no recipe.
+    settings["rematch"] = "all";
+    load_level(1);
+    place(9, 2701, 4, 33);
+    poke<uint8_t>(GROUPS + 1 * 16 + 4, 0x83);
+    gate(nullptr, 9, OPENRAC_MOBY_BEFORE);
+    CHECK(peek<uint8_t>(GROUPS + 1 * 16 + 4) == 0x03);
+
+    // 6. Learning: a Yeedil boss dies; 15 s later his flags are a recipe, kept in the setting.
+    load_level(20);
+    const uint32_t yb = place(12, 4509, 7, 0x41);
+    poke<uint8_t>(STORY + 0x55, 1);
+    poke<uint8_t>(GROUPS + 20 * 16 + 7, 0x80);
+    poke<uint8_t>(COUNTS + 20 * 0x400 + 0x20, 0x10);  // uid 0x41's count
+    reinterpret_cast<void (*)(uint32_t, int32_t, int32_t)>(hooks.at("rac2.moby.record_death"))(yb, 0, 0);
+    tick(15 * 60 + 1);
+    std::printf("  learned = %s\n", settings["learned"].c_str());
+    CHECK(settings["learned"] == "20:s55=00,g7=00,n41");
+    // Rematch now on Yeedil puts them back.
+    press("F8");
+    CHECK(travelled == 20);
+    load_level(20);
+    CHECK(peek<uint8_t>(STORY + 0x55) == 0 && peek<uint8_t>(GROUPS + 20 * 16 + 7) == 0
+          && peek<uint8_t>(COUNTS + 20 * 0x400 + 0x20) == 0);
+
+    // 7. A reload after a death on the same planet keeps the boss as he is.
+    poke<uint8_t>(STORY + 0x55, 1);
+    load_level(20, 1);
+    CHECK(peek<uint8_t>(STORY + 0x55) == 1);
+
+    // 8. The controller: L1 + R1 + Select is Rematch now, and Select is taken out of the report.
+    travelled = -2;
+    uint8_t report[18] = {0xFF, 0xFF};
+    uint16_t held = static_cast<uint16_t>(~(0x0400u | 0x0800u | 0x0001u));
+    report[0] = held & 0xFF;
+    report[1] = held >> 8;
+    pad.first(pad.second, 0, report, 18);
+    CHECK((report[0] & 0x01) != 0);  // Select no longer held for the game
+    tick();
+    CHECK(travelled == 20);
+
+    // 9. Not while loading.
+    travelled = -2;
+    phase = OPENRAC_PLAY_LOADING;
+    press("F8");
+    CHECK(travelled == -2);
+
+    std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
+    return failures ? 1 : 0;
+}
