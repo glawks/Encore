@@ -9,8 +9,7 @@
 //      their object group's "done" bit (g_moby_group_flags[(moby[0xB0] & 0x7F) + level * 16] &
 //      0x80) and remove themselves when it is set. The mod watches each moby's first update and
 //      clears that bit just before it for the bosses' classes, so no recipe is needed for them.
-//   3. Rematch now (OpenRAC's menu's Encore tab, a key, a pad combination, or the pause menu's
-//      Options > Boss rematch): arms
+//   3. Rematch now (OpenRAC's menu, the ` key: the Encore tab): arms
 //      the planet you are on and reloads it at once with play_travel.
 #include <cstdint>
 #include <set>
@@ -118,9 +117,8 @@ struct State {
     long boss_seen_tick = -1;
     bool learn_pending = false;
 
-    bool pad_learn = false;
-    bool pad_rematch = false;
-    bool select_was = false;
+    bool want_learn = false;    // chosen in OpenRAC's menu, done at the next tick
+    bool want_rematch = false;
 
     long notice_until = -1;
 };
@@ -328,46 +326,15 @@ void after_record_death(gaddr moby) {
     g.boss_seen_tick = g.tick;
 }
 
-// ---- Input -----------------------------------------------------------------------------------
-
-bool key_pressed(const char* setting) {
-    const std::string binds = g.mod->setting<std::string>(setting);
-    const openrac::Input input = g.mod->input();
-    for (const std::string& name : encore::split(binds, ',')) {
-        const int bind = openrac::bind_from_name(name);
-        if (bind != 0 && input.pressed(bind)) return true;
-    }
-    return false;
-}
-
-// L2 + R2 held, Select pressed: learn. L1 + R1 held, Select pressed: rematch now. The Select press
-// is taken out of the report, so the game's map does not open.
-void on_pad(int port, std::uint8_t* report, int size) {
-    if (port != 0 || size < 2) return;
-    const std::uint16_t word = static_cast<std::uint16_t>(report[0] | (report[1] << 8));
-    const std::uint16_t held = static_cast<std::uint16_t>(~word);  // a bit is clear while held
-    const bool select = (held & OPENRAC_PAD_SELECT) != 0;
-    const bool learn_combo = (held & OPENRAC_PAD_L2) && (held & OPENRAC_PAD_R2);
-    const bool rematch_combo = (held & OPENRAC_PAD_L1) && (held & OPENRAC_PAD_R1);
-    if (select && !g.select_was) {
-        if (learn_combo) g.pad_learn = true;
-        else if (rematch_combo) g.pad_rematch = true;
-    }
-    g.select_was = select;
-    if (select && (learn_combo || rematch_combo)) {
-        report[0] = static_cast<std::uint8_t>(report[0] | OPENRAC_PAD_SELECT);  // not held
-    }
-}
-
 void on_frame() {
     ++g.tick;
     if (g.notice_until >= 0 && g.tick >= g.notice_until) {
         g.mod->play_notice("");
         g.notice_until = -1;
     }
-    const bool want_rematch = key_pressed("rematch_key") || g.pad_rematch;
-    const bool want_learn = key_pressed("learn_key") || g.pad_learn;
-    g.pad_rematch = g.pad_learn = false;
+    const bool want_rematch = g.want_rematch;
+    const bool want_learn = g.want_learn;
+    g.want_rematch = g.want_learn = false;
 
     if (want_learn) {
         if (!g.have_arrival) {
@@ -387,54 +354,27 @@ void on_frame() {
     }
 }
 
-// ---- The pause menu --------------------------------------------------------------------------
-
-openrac::UiContent page_content() {
-    openrac::UiContent c;
-    c.title = "Boss rematch";
-    const int level = current_level();
-    const bool known = g.builtin.count(level) != 0 || g.learned.count(level) != 0;
-    bool gated = false;
-    for (const Boss& b : kBosses) gated = gated || (b.level == level && b.gate);
-    c.items.push_back(openrac::UiItem::button("Rematch boss now"));
-    c.items.push_back(openrac::UiItem::text(
-        known || gated ? std::string("Boss known on ") + level_name(level)
-                       : std::string("No boss known on ") + level_name(level) + " yet"));
-    return c;
-}
-
-void on_page(const openrac::UiPage& page, const openrac::UiEvent& event) {
-    if (event.is(OPENRAC_UI_SHOW)) {
-        page.set(page_content());
-    } else if (event.is(OPENRAC_UI_CHOOSE) && event.item() == 0) {
-        page.confirm("Reload the planet and fight its boss again?", 1);
-    } else if (event.is(OPENRAC_UI_ANSWER) && event.tag() == 1 && event.value() == 1) {
-        rematch_now();
-    }
-}
-
 // ---- OpenRAC's own menu (the ` key) ----------------------------------------------------------
 
-// A tab "Encore" in OpenRAC's menu: the same two actions as the keys, for players whose function
-// keys another program takes. The menu pauses the game, so a press reaches the mod when it closes.
+// A tab "Encore" in OpenRAC's menu, the mod's only controls (function keys are often taken by
+// other programs). The menu pauses the game, so a press reaches the mod when it closes.
 enum MenuAction : std::uint32_t { kMenuRematch = 1, kMenuLearn = 2 };
 
 void on_tick_boundary(std::uint32_t) {
     std::uint32_t action;
     while ((action = g.mod->take_developer_menu_action()) != 0) {
-        if (action == kMenuRematch) g.pad_rematch = true;  // carried out by the next tick
-        if (action == kMenuLearn) g.pad_learn = true;
+        if (action == kMenuRematch) g.want_rematch = true;  // carried out by the next tick
+        if (action == kMenuLearn) g.want_learn = true;
     }
 }
 
 void add_developer_menu(openrac::Mod& mod) {
     static const openrac_developer_menu_item items[] = {
-        {"Rematch boss now", "F8", kMenuRematch, "Rematch"},
-        {"Learn the boss just beaten", "F9", kMenuLearn, "Learning"},
+        {"Rematch boss now", nullptr, kMenuRematch, "Rematch"},
+        {"Learn the boss just beaten", nullptr, kMenuLearn, "Learning"},
     };
     if (!mod.has_developer_menu() || !mod.developer_menu("Encore", items, 2)) {
-        mod.warn("no tab in OpenRAC's menu on this port: use the keys or the pause menu");
-        return;
+        throw openrac::Error("Encore needs OpenRAC's menu tabs (mod interface 1.10 or later)");
     }
     mod.on_tick_boundary(&on_tick_boundary);
 }
@@ -471,16 +411,8 @@ void load(openrac::Mod& mod) {
                  + "; learned and built-in recipes still work");
     }
 
-    mod.on_pad(&on_pad);
     mod.on_frame(&on_frame);
     add_developer_menu(mod);
-
-    if (mod.has_pause_items()) {
-        const openrac::UiPage page = mod.ui_page(&on_page);
-        mod.ui_pause_item("Boss rematch", page);
-    } else {
-        mod.warn("this OpenRAC has no pause menu items: use the Rematch key instead");
-    }
 
     log(std::string("ready on ") + g.disc->version + ": rematch '" + mod.setting<std::string>("rematch")
         + "', " + std::to_string(g.learned.size()) + " planets learned");

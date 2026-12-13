@@ -78,8 +78,10 @@ static uint32_t place(int slot, int oclass, int group, int uid) {
     return m;
 }
 
-static void press(const char* key) {
-    input_state.keys[openrac_bind_from_name(key)] = OPENRAC_KEY_PRESSED;
+// Chooses a row of the Encore tab in OpenRAC's menu (1 Rematch, 2 Learn), then a tick runs.
+static void menu(uint32_t action) {
+    menu_actions.push_back(action);
+    boundary.first(boundary.second, 0);
     tick();
 }
 
@@ -149,28 +151,27 @@ int main(int argc, char** argv) {
     static char handle[64];
     CHECK(load(&api, reinterpret_cast<openrac_mod*>(handle)) == 0);
     CHECK(hooks.count("rac2.level.load") && hooks.count("rac2.moby.record_death"));
-    CHECK(gate != nullptr && page_fn != nullptr && pause_label == "Boss rematch");
+    CHECK(gate != nullptr && boundary.first != nullptr);
+    CHECK(menu_rows.size() == 2 && menu_rows[0] == "Rematch boss now" && menu_rows[1] == "Learn the boss just beaten");
+    CHECK(pad.first == nullptr && page_fn == nullptr);  // no keys, pad combos or pause menu
 
     // 1. Rematch off: landing on Snivelak with the boss beaten leaves him beaten.
     poke<uint8_t>(STORY + 0x83, 2);
     load_level(16);
     CHECK(peek<uint8_t>(STORY + 0x83) == 2);
 
-    // 2. Rematch now (F8) on Snivelak: travel to the same level, whose load resets the boss.
-    press("F8");
+    // 2. Rematch now on Snivelak: travel to the same level, whose load resets the boss.
+    menu(1);
     CHECK(travelled == 16);
     load_level(16);
     CHECK(peek<uint8_t>(STORY + 0x83) == 0);
 
-    // 3. Endako, Rematch now from the pause menu: the boss's group bit is cleared at his first update.
+    // 3. Endako, Rematch now: the boss's group bit is cleared at his first update.
     travelled = -2;
     load_level(3);
     const uint32_t boss = place(5, 3210, 0x86, 77);  // group 6 (bit 7 of the byte is masked off)
     poke<uint8_t>(GROUPS + 3 * 16 + 6, 0x80);
-    ui(OPENRAC_UI_SHOW);
-    ui(OPENRAC_UI_CHOOSE, 0);
-    CHECK(last_question.find("fight its boss again") != std::string::npos);
-    ui(OPENRAC_UI_ANSWER, -1, 1, 1);
+    menu(1);
     CHECK(travelled == 3);
     load_level(3);
     CHECK(peek<uint8_t>(GROUPS + 3 * 16 + 6) == 0x80);  // still set until he updates
@@ -214,7 +215,7 @@ int main(int argc, char** argv) {
     std::printf("  learned = %s\n", settings["learned"].c_str());
     CHECK(settings["learned"] == "20:s55=00,g7=00,n41");
     // Rematch now on Yeedil puts them back.
-    press("F8");
+    menu(1);
     CHECK(travelled == 20);
     load_level(20);
     CHECK(peek<uint8_t>(STORY + 0x55) == 0 && peek<uint8_t>(GROUPS + 20 * 16 + 7) == 0
@@ -225,29 +226,16 @@ int main(int argc, char** argv) {
     load_level(20, 1);
     CHECK(peek<uint8_t>(STORY + 0x55) == 1);
 
-    // 8. The controller: L1 + R1 + Select is Rematch now, and Select is taken out of the report.
-    travelled = -2;
-    uint8_t report[18] = {0xFF, 0xFF};
-    uint16_t held = static_cast<uint16_t>(~(0x0400u | 0x0800u | 0x0001u));
-    report[0] = held & 0xFF;
-    report[1] = held >> 8;
-    pad.first(pad.second, 0, report, 18);
-    CHECK((report[0] & 0x01) != 0);  // Select no longer held for the game
-    tick();
-    CHECK(travelled == 20);
+    // 8. Learn from the menu after an unknown boss on Dobbo: the visit's changes become a recipe.
+    load_level(9);
+    poke<uint8_t>(STORY + 0x50, 3);
+    menu(2);
+    CHECK(settings["learned"].find("9:s50=00") != std::string::npos);
 
-    // 9. OpenRAC's menu: the Encore tab's Rematch row, taken at the tick boundary.
-    CHECK(menu_rows.size() == 2 && menu_rows[0] == "Rematch boss now" && boundary.first != nullptr);
-    travelled = -2;
-    menu_actions.push_back(1);
-    boundary.first(boundary.second, 0);
-    tick();
-    CHECK(travelled == 20);
-
-    // 10. Not while loading.
+    // 9. Not while loading.
     travelled = -2;
     phase = OPENRAC_PLAY_LOADING;
-    press("F8");
+    menu(1);
     CHECK(travelled == -2);
 
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);

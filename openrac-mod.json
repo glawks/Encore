@@ -4,7 +4,7 @@
   "name": "Encore: boss rematches",
   "version": "0.3.0",
   "author": "tom",
-  "description": "Fight Going Commando's bosses again, as often as you like. Choose Rematch now from the pause menu's Options (or press F8, or hold L1 + R1 and press Select) and the planet reloads with its boss waiting for you. Or pick planets in the settings so the boss is back each time you land. Oozla's and Endako's bosses come back on their own; Snivelak's and the Mothership are built in; any other boss is learned the first time the mod sees it beaten.",
+  "description": "Fight Going Commando's bosses again, as often as you like. Open OpenRAC's menu (the ` key), go to the Encore tab and choose Rematch boss now: the planet reloads with its boss waiting for you. Or pick planets in the settings so the boss is back each time you land. Oozla's and Endako's bosses come back on their own; Snivelak's and the Mothership are built in; any other boss is learned once (Encore tab: Learn the boss just beaten).",
   "license": "GPL-3.0-or-later",
   "api": "1.15",
   "multiplayer": "gameplay",
@@ -68,18 +68,8 @@
           "name": "Yeedil"
         }
       ],
-      "description": "Planets whose boss comes back every time you land there. Rematch now works on any planet whatever this says.",
+      "description": "Planets whose boss comes back every time you land there. Rematch boss now, in OpenRAC's menu, works on any planet whatever this says.",
       "multiplayer": "host"
-    },
-    {
-      "key": "rematch_key",
-      "name": "Rematch now key",
-      "type": "keybind",
-      "default": "F8",
-      "binds": 2,
-      "section": "Rematch",
-      "multiplayer": "own",
-      "description": "Reloads the planet you are on with its boss back. On a controller: hold L1 + R1 and press Select. Also in the pause menu: Options > Boss rematch."
     },
     {
       "key": "learn",
@@ -87,17 +77,7 @@
       "type": "bool",
       "default": true,
       "section": "Learning",
-      "description": "When you beat a boss the mod recognises, it notes which progress flags the win set, so it can undo them next time. Leave this on.",
-      "multiplayer": "own"
-    },
-    {
-      "key": "learn_key",
-      "name": "Learn key",
-      "type": "keybind",
-      "default": "F9",
-      "binds": 2,
-      "section": "Learning",
-      "description": "Press right after beating a boss the mod did not recognise (the log says when it does). On a controller: hold L2 + R2 and press Select.",
+      "description": "When you beat a boss the mod recognises, it notes which progress flags the win set, so it can undo them next time. For other bosses, choose Learn the boss just beaten in OpenRAC's menu right after the win.",
       "multiplayer": "own"
     },
     {
