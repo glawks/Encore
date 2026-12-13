@@ -28,6 +28,7 @@ Everything is in OpenRAC's menu: press **`**, open the **Encore** tab.
   before the arena, not inside it: some fights only start when you walk in.
 - **Clear rematch start** goes back to the planet's normal landing spot.
 - **Learn the boss just beaten**: choose it right after beating a boss the mod doesn't know yet.
+- **Log story flags and bosses here** writes the story flags that are set, this planet's object groups and its boss mobys to the log, to find what keeps a boss away.
 
 After the Protopet, the end screen's Timewarp choice reads **Timewarp and fight the Protopet again**:
 it takes you back to Yeedil's landing with the Protopet reset; take the warp pad there to fight him.

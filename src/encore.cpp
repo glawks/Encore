@@ -179,6 +179,7 @@ struct State {
     bool want_clear_start = false;
     bool want_quick = false;
     bool want_next_boss = false;
+    bool want_dump = false;
 
     int place_level = -1;          // Rematch now: put the hero at this level's start once it has loaded
     int place_key = -1;            // the recipe whose start it is
@@ -673,6 +674,49 @@ void after_record_death(gaddr moby) {
     g.learn_boss = boss->number;
 }
 
+// For finding what holds a boss back: every story byte set, this planet's object groups, and
+// each of its boss mobys in the moby table (or that none is there).
+void dump_state() {
+    const int level = current_level();
+    if (level < 0 || level >= encore::kLevels) return;
+    std::string line = std::string(level_name(level)) + ": story bytes set:";
+    const gaddr story = G(g.disc->story);
+    for (int i = 0; i < 256; ++i) {
+        const std::uint8_t v = r8(story + static_cast<gaddr>(i));
+        if (v == 0) continue;
+        char e[16];
+        std::snprintf(e, sizeof e, " %02x=%02x", i, v);
+        line += e;
+    }
+    log(line);
+    line = std::string(level_name(level)) + ": groups:";
+    for (int i = 0; i < encore::kGroupsPerLevel; ++i) {
+        char e[16];
+        std::snprintf(e, sizeof e, " %x=%02x", i, r8(G(g.disc->groups) + static_cast<gaddr>(level * encore::kGroupsPerLevel + i)));
+        line += e;
+    }
+    log(line);
+    int found = 0;
+    const gaddr table = G(g.disc->mobys);
+    if (in_ram(table, 12)) {
+        const gaddr base = mem().read<std::uint32_t>(table);
+        const gaddr end = mem().read<std::uint32_t>(table + 8);
+        if (base != 0 && end > base && in_ram(base, end - base) && (end - base) % kMobySize == 0) {
+            for (gaddr m = base; m < end; m += kMobySize) {
+                const int cls = mem().read<std::uint16_t>(m + kMobyClass);
+                const Boss* boss = boss_of(level, cls);
+                if (boss == nullptr) continue;
+                ++found;
+                log(std::string(boss->name) + ": moby " + std::to_string(mem().read<std::int16_t>(m + kMobyUid))
+                    + " class " + std::to_string(cls) + ", group " + std::to_string(r8(m + kMobyGroup))
+                    + ", state " + std::to_string(r8(m + kMobyState)));
+            }
+        }
+    }
+    if (found == 0) log(std::string(level_name(level)) + ": no boss moby in the level now");
+    notice("Encore: story flags and bosses written to the log");
+}
+
 // Chooses the planet's next boss for Rematch now, Quick rematch and the rematch start.
 void next_boss() {
     const int level = current_level();
@@ -705,6 +749,10 @@ void on_frame() {
     g.want_next_boss = false;
 
     if (want_next_boss) next_boss();
+    if (g.want_dump) {
+        g.want_dump = false;
+        dump_state();
+    }
 
     place_after_rematch();
     if (want_set_start) set_start();
@@ -740,7 +788,7 @@ void on_frame() {
 
 // A tab "Encore" in OpenRAC's menu, the mod's only controls (function keys are often taken by
 // other programs). The menu pauses the game, so a press reaches the mod when it closes.
-enum MenuAction : std::uint32_t { kMenuRematch = 1, kMenuLearn = 2, kMenuSetStart = 3, kMenuClearStart = 4, kMenuQuick = 5, kMenuNextBoss = 6 };
+enum MenuAction : std::uint32_t { kMenuRematch = 1, kMenuLearn = 2, kMenuSetStart = 3, kMenuClearStart = 4, kMenuQuick = 5, kMenuNextBoss = 6, kMenuDump = 7 };
 
 void on_tick_boundary(std::uint32_t) {
     std::uint32_t action;
@@ -751,6 +799,7 @@ void on_tick_boundary(std::uint32_t) {
         if (action == kMenuClearStart) g.want_clear_start = true;
         if (action == kMenuQuick) g.want_quick = true;
         if (action == kMenuNextBoss) g.want_next_boss = true;
+        if (action == kMenuDump) g.want_dump = true;
     }
 }
 
@@ -762,6 +811,7 @@ void add_developer_menu(openrac::Mod& mod) {
         {"Set rematch start here", nullptr, kMenuSetStart, "Rematch"},
         {"Clear rematch start", nullptr, kMenuClearStart, "Rematch"},
         {"Learn the boss just beaten", nullptr, kMenuLearn, "Learning"},
+        {"Log story flags and bosses here", nullptr, kMenuDump, "Learning"},
     };
     if (!mod.has_developer_menu() || !mod.developer_menu("Encore", items, sizeof items / sizeof items[0])) {
         throw openrac::Error("Encore needs OpenRAC's menu tabs (mod interface 1.10 or later)");
@@ -902,4 +952,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.4.13", load)
+OPENRAC_MOD_CPP("encore", "0.4.14", load)

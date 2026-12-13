@@ -183,9 +183,10 @@ int main(int argc, char** argv) {
     CHECK(load(&api, reinterpret_cast<openrac_mod*>(handle)) == 0);
     CHECK(hooks.count("rac2.level.load") && hooks.count("rac2.moby.record_death"));
     CHECK(gate != nullptr && boundary.first != nullptr);
-    CHECK(menu_rows.size() == 6 && menu_rows[0] == "Rematch boss now" && menu_rows[1] == "Next boss on this planet"
+    CHECK(menu_rows.size() == 7 && menu_rows[0] == "Rematch boss now" && menu_rows[1] == "Next boss on this planet"
           && menu_rows[2] == "Quick rematch (no reload, test)" && menu_rows[3] == "Set rematch start here"
-          && menu_rows[4] == "Clear rematch start" && menu_rows[5] == "Learn the boss just beaten");
+          && menu_rows[4] == "Clear rematch start" && menu_rows[5] == "Learn the boss just beaten"
+          && menu_rows[6] == "Log story flags and bosses here");
     CHECK(pad.first == nullptr && page_fn == nullptr);  // no keys, pad combos or pause menu
 
     // 1. Rematch off: landing on Snivelak with the boss beaten leaves him beaten.
@@ -477,6 +478,12 @@ int main(int argc, char** argv) {
     load_level(0);  // Challenge mode starts a new game elsewhere
     load_level(20);
     CHECK(peek<uint8_t>(STORY + 0x55) == 1);
+
+    // 18. The log of story flags and bosses: Siberius with its boss in the moby table.
+    load_level(7);
+    place(20, 3679, 4, 0x55);
+    menu(7);
+    tick(1);
 
     // 16. Not while loading.
     travelled = -2;
