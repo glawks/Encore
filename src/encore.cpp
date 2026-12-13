@@ -79,7 +79,7 @@ constexpr const char* kBuiltinRecipes =
     "3:s0a=00,s0b=00,s0d=00,g4=00,g5=00,g8=00,gb=00,n6,n4f,ncb,ncc,nce,n105,n10b,n10c,n10d,n10e,n10f,n110,n111,n112,n115,n116,n11b,n11c,n11d,n11e,n11f,n120,n121,n122,n123,n124,n125,n126,n127,n165,n1bf,n1c0,n1c2,n1c3,n1c4,n1c5,n1c6,n1c7,n1c8,n1c9,n1ca,n1cb,n1cc,n1cd,n1ce,n1cf,n1d5,n207,n20a,n20b,n20c,n20d,n215,n216,n217,n218,n219,n21a,n21b,n21c,n21d,n21e,n21f,n220,n22a,n22b,n22c,n22d,n22e,n22f,n230,n231,n232,n233,n234,n235,n4f7,n4fc,n4fd,n5a4,n5a5,n620,p433.95/374.98/155.00/-0.884;"
     "9:s2d=01;"
     "16:s83=00,s99=04,n86,n9b,n9c,n9d,n9e,n9f,na0,na1,na2,na3,na4,p633.40/521.31/100.00/-2.923;"
-    "20:g4=00,ga=00,n1a,n59,nb1,nb5,nb7,nb9,nc5,n1a3,n1ab,n1ac,n1ad,n1af,n1b0,n1b1,n1cc,n1ce,n1cf,n1d0,n1d2,n1dd,n1e0,n1e3,n1e6,n1fd,n1ff,n200,n201,n202,n203,n204,n205,n206,n207,n208,n209,n20a,n20b,n20c,n20d,n20e,n215,n216,n218,n21a,n220,n221,n222,n223,n224,n226,n228,n22f,n230,n246,n247,n248,n249,n24a,n24b,n24c,n24d,n24e,n25d,n25e,n25f,n260,n26f,n272,n273,n274,n275,n278,n279,n27a,n27b,n27c,n27d,n27e,n27f,n280,n281,n282,n283,n284,n733,n734,n735,n736,n737,n738,n739,n740,n743,n746,n747,n748,n749,n74a,n74b,n74c,n74d,n74e,n74f,n750,n751,n756,n758,n759,n777,n779,n77a,n77d,n77e,n77f,n780,n781,n783,n784,n786,n787,n788,n78c,n78d,n793,n799,n79f,n7a1,n7a2,n7a3,n7a6,n7a7,n7a8,n7a9,n7aa,n7ab,n7ac,n7ad,n7ae,n7af,n7b0,n7b1,n7b2,p705.00/596.80/386.60/0.000;"
+    "20:g4=00,ga=00,n1a,n59,nb1,nb5,nb7,nb9,nc5,n1a3,n1ab,n1ac,n1ad,n1af,n1b0,n1b1,n1cc,n1ce,n1cf,n1d0,n1d2,n1dd,n1e0,n1e3,n1e6,n1fd,n1ff,n200,n201,n202,n203,n204,n205,n206,n207,n208,n209,n20a,n20b,n20c,n20d,n20e,n215,n216,n218,n21a,n220,n221,n222,n223,n224,n226,n228,n22f,n230,n246,n247,n248,n249,n24a,n24b,n24c,n24d,n24e,n25d,n25e,n25f,n260,n26f,n272,n273,n274,n275,n278,n279,n27a,n27b,n27c,n27d,n27e,n27f,n280,n281,n282,n283,n284,n733,n734,n735,n736,n737,n738,n739,n740,n743,n746,n747,n748,n749,n74a,n74b,n74c,n74d,n74e,n74f,n750,n751,n756,n758,n759,n777,n779,n77a,n77d,n77e,n77f,n780,n781,n783,n784,n786,n787,n788,n78c,n78d,n793,n799,n79f,n7a1,n7a2,n7a3,n7a6,n7a7,n7a8,n7a9,n7aa,n7ab,n7ac,n7ad,n7ae,n7af,n7b0,n7b1,n7b2;"
     "23:s88=00,sa1=00";
 
 // Boss classes per level (rac2-decomp docs/game/moby-dispatch.tsv and the bosses' update code).
@@ -867,4 +867,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.4.9", load)
+OPENRAC_MOD_CPP("encore", "0.4.10", load)

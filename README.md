@@ -30,7 +30,7 @@ Everything is in OpenRAC's menu: press **`**, open the **Encore** tab.
 - **Learn the boss just beaten**: choose it right after beating a boss the mod doesn't know yet.
 
 After the Protopet, the end screen's Timewarp choice reads **Timewarp and fight the Protopet again**:
-it takes you back to Yeedil with the Protopet reset and puts you at his rematch start.
+it takes you back to Yeedil's landing with the Protopet reset; take the warp pad there to fight him.
 Challenge mode is unchanged.
 
 In the launcher's settings, **Rematch** picks planets whose boss comes back every time you land
@@ -43,7 +43,7 @@ there (default: Off).
 | Snivelak | Thug Leader's mech | **Built in.** Story byte 0x83 (proven) |
 | Damosel Orbit | Mothership | **Built in.** Story bytes 0xA1 and 0x88, read from the fight's end code |
 | Dobbo | First mech | **Built in.** Learned in game (story byte 0x2D) |
-| Yeedil | Protopet | **Built in.** Learned in game; the start is where the cutscene to the arena begins |
+| Yeedil | Protopet | **Built in.** Learned in game; no start: the arena is a zone the warp pad by the landing loads, so a rematch leaves you at the landing |
 | Siberius | Thief | Learned once, automatically |
 
 Learned recipes use the same text as the Luau version's **Learned bosses** setting, so a line
