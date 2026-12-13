@@ -5,7 +5,7 @@ lets you fight bosses you've already beaten, as often as you like. Press **`**, 
 tab, choose **Rematch boss now**, and the planet reloads with its boss waiting, with Ratchet dropped
 just before the fight where a start spot is known.
 
-## Boss status (0.5.1)
+## Boss status (0.5.2)
 
 | Planet | Boss | Status | Notes |
 |---|---|---|---|
@@ -16,7 +16,7 @@ just before the fight where a start spot is known.
 | Dobbo | First mech | **Works** (tested in game) | Built in, mostly a quick trip back: the fight is repeatable anyway. No start spot |
 | Yeedil | Protopet | **Works** (tested in game) | Built in. You land at the level start, next to the warp pad that takes you to his arena (the arena only loads through the pad, so Encore can't drop you inside it). After beating him, the end screen's Timewarp reads *Timewarp and fight the Protopet again* |
 | Damosel Orbit | Mothership | Built in, **untested** | Flags read from the game's code; not tried in game yet |
-| Siberius | Thief | **Works** (tested in game) | Built in. Comes back even on a save past Siberius. No start spot yet |
+| Siberius | Thief | **Works** (tested in game on landing) | Built in. Comes back even on a save past Siberius; walk to her from the landing (no start spot: the chase is set up on the way) |
 | Maktar, Joba | Arena fights | Not covered | Use the arenas themselves |
 
 Other bosses Encore doesn't know yet can be learned: beat one with Encore running (or choose

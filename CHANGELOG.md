@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2
+
+- Rematch now also takes the boss's mobys and his groups' off the killed lists of the visit, as Quick rematch does: reloading the planet you are on kept them (Siberius's chase stayed done, the truck door shut).
+
 ## 0.5.1
 
 - The Siberius thief is built in: she comes back even on a save that is past Siberius.

@@ -442,8 +442,11 @@ void rematch_now(bool quick) {
         return;
     }
     if (!quick) {
+        // A reload of the planet he is on keeps this visit's killed lists, and the level skips what
+        // they name: the boss's mobys and his groups' (Siberius's chase) come off them first.
+        const int unkilled = unkill_bosses(chosen_key(level));
         log(std::string(level_name(level)) + ": rematch now (" + boss_name(level, g.force_boss)
-            + "), reloading the level");
+            + "), reloading the level (" + std::to_string(unkilled) + " mobys off the killed lists)");
     }
     // Moved there after the reload too: a level's own start can put him elsewhere after a restart in
     // place (Endako's, by its story byte 0x0D), whatever the checkpoint says.
@@ -953,4 +956,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.5.1", load)
+OPENRAC_MOD_CPP("encore", "0.5.2", load)
