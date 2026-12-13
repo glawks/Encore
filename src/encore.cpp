@@ -12,6 +12,7 @@
 //   3. Rematch now (OpenRAC's menu, the ` key: the Encore tab): arms
 //      the planet you are on and reloads it at once with play_travel.
 #include <cstdint>
+#include <cstring>
 #include <set>
 #include <string>
 #include <vector>
@@ -147,6 +148,7 @@ constexpr int kPlaceSettleMax = 6 * 60; // past this, moved even if he never sto
 constexpr int kStillFrames = 10;       // frames standing still that end the landing's walk
 constexpr float kStillSpeed = 0.5f;    // game units a second that count as still
 constexpr long kQuickTicks = 5 * 60;   // how long a quick rematch waits for the level loop
+constexpr int kYeedil = 20;  // the last boss, the Protopet
 constexpr long kPlaceTicks = 60 * 60;   // how long a rematch start waits for the level and the hero
 
 struct State {
@@ -186,6 +188,7 @@ struct State {
     int place_settle = 0;          // frames played since the reloaded level came up
     int place_still = 0;           // of those, the last frames he stood still
     long quick_tick = -1;          // when Quick rematch asked the level loop to reload
+    bool timewarp_rematch = false; // the Protopet is beaten: the end screen's Timewarp is a rematch
 
     long notice_until = -1;
 };
@@ -562,6 +565,23 @@ void before_level_load(int resume) {
     }
 
     g.place_loaded = true;
+    if (g.timewarp_rematch) {
+        g.timewarp_rematch = false;
+        if (level == kYeedil && g.force_level < 0) {
+            g.chosen[level] = 1;
+            g.force_level = level;
+            g.force_boss = 1;
+            log("Yeedil: timewarp after the Protopet, so he is back for a rematch");
+            if (start_of(chosen_key(level)) != nullptr) {
+                const openrac_play_status status = g.mod->play_status();
+                g.place_level = level;
+                g.place_key = chosen_key(level);
+                g.place_loads = status.loads;
+                g.place_tick = g.tick;
+                g.place_settle = g.place_still = 0;
+            }
+        }
+    }
     const bool forced = g.force_level == level;
     const int forced_boss = g.force_boss;
     g.force_level = -1;
@@ -643,6 +663,9 @@ void after_record_death(gaddr moby) {
         + ", group " + std::to_string(r8(moby + kMobyGroup)) + ")");
     g.boss_uid = uid >= 0 ? uid : -1;
     g.boss_seen_tick = g.tick;
+    // The last boss: the end screen that follows offers Challenge mode or a Timewarp back to
+    // Yeedil's start; the Timewarp becomes his rematch (from the start set by the cutscene spot).
+    if (level == kYeedil) g.timewarp_rematch = true;
     g.learn_pending = false;
     g.learn_boss = boss->number;
 }
@@ -758,6 +781,39 @@ bool swamp_monster_ii_back() {
            && (g.armed_boss == 0 || g.armed_boss == kSwampMonsterII);
 }
 
+// ---- The end screen's Timewarp ---------------------------------------------------------------
+
+constexpr const char* kTimewarpText = "Timewarp";
+constexpr const char* kTimewarpLabel = "Timewarp and fight the Protopet again";
+constexpr int kTextSlot = 0x7F10;  // the port's first slot for a text of a mod's own
+constexpr gaddr kTextSlotSize = 96;
+
+// The Timewarp choice's text, relabelled while the Protopet's rematch waits behind it: the game's
+// own prefix (its button glyph) is kept, then the new words. Any other text is the game's.
+std::int32_t relabel_text(const openrac::Original<std::int32_t(std::int32_t)>& original, std::int32_t id) {
+    const std::int32_t text = original(id);
+    if (!g.timewarp_rematch || id == kTextSlot) return text;
+    const gaddr a = static_cast<gaddr>(text);
+    if (a == 0 || !in_ram(a, kTextSlotSize)) return text;
+    char buf[kTextSlotSize];
+    for (gaddr i = 0; i < kTextSlotSize; ++i) {
+        buf[i] = static_cast<char>(r8(a + i));
+        if (buf[i] == 0) break;
+    }
+    buf[kTextSlotSize - 1] = 0;
+    const char* at = std::strstr(buf, kTimewarpText);
+    if (at == nullptr || std::strstr(buf, "Qwark") == nullptr) return text;
+    const auto entry = g.mod->hook_entry<openrac::rac2::Text_ById>();
+    const gaddr slot = entry != nullptr ? static_cast<gaddr>(entry(kTextSlot)) : 0;
+    if (slot == 0 || !in_ram(slot, kTextSlotSize)) return text;
+    std::string out(buf, static_cast<std::size_t>(at - buf));
+    out += kTimewarpLabel;
+    if (out.size() >= kTextSlotSize) out.resize(kTextSlotSize - 1);
+    for (std::size_t i = 0; i < out.size(); ++i) w8(slot + static_cast<gaddr>(i), static_cast<std::uint8_t>(out[i]));
+    w8(slot + static_cast<gaddr>(out.size()), 0);
+    return static_cast<std::int32_t>(slot);
+}
+
 // ---- Load ------------------------------------------------------------------------------------
 
 void load(openrac::Mod& mod) {
@@ -793,6 +849,8 @@ void load(openrac::Mod& mod) {
         if (had != 0) w8(item, had);
     });
 
+    mod.hook<openrac::rac2::Text_ById>([](auto original, std::int32_t id) { return relabel_text(original, id); });
+
     try {
         mod.on_moby_update(&moby_gate);
     } catch (const openrac::Error& e) {
@@ -809,4 +867,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.4.8", load)
+OPENRAC_MOD_CPP("encore", "0.4.9", load)

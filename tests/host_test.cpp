@@ -58,6 +58,9 @@ template <class T> static T peek(uint32_t a) { T v; std::memcpy(&v, &memory[a], 
 
 static int32_t level_load_original(int32_t, int32_t) { return 1; }
 static void record_death_original(uint32_t, int32_t, int32_t) {}
+// The game's texts: id 0x123 is the end screen's Timewarp choice, 0x7F10 the port's first slot.
+static constexpr uint32_t kTextAt = 0x300000, kSlotAt = 0x301000;
+static int32_t text_original(int32_t id) { return id == 0x7F10 ? int32_t(kSlotAt) : int32_t(kTextAt); }
 // The Box Breaker pickup: it removes itself while item 50 is owned.
 static bool pickup_removed = false;
 static void pickup_original(uint32_t) { pickup_removed = memory[0x1A7AF8 + 50] != 0; }
@@ -129,6 +132,7 @@ int main(int argc, char** argv) {
         const std::string n = name;
         *original = n == "rac2.level.load"                       ? reinterpret_cast<void*>(&level_load_original)
                     : n == "rac2.moby.box_breaker_pickup.update" ? reinterpret_cast<void*>(&pickup_original)
+                    : n == "rac2.text.by_id"                     ? reinterpret_cast<void*>(&text_original)
                                                                  : reinterpret_cast<void*>(&record_death_original);
         return OPENRAC_HOOK_OK;
     };
@@ -172,6 +176,7 @@ int main(int argc, char** argv) {
         ++places;
         return OPENRAC_HOOK_OK;
     };
+    api.hook_entry = [](const char*, const char*) { return reinterpret_cast<void*>(&text_original); };
     api.on_tick_boundary = [](openrac_mod*, openrac_tick_boundary_fn fn, void* u) { boundary = {fn, u}; return OPENRAC_HOOK_OK; };
 
     static char handle[64];
@@ -445,6 +450,32 @@ int main(int argc, char** argv) {
     load_level(1);
     pickup(0x900000);
     CHECK(!pickup_removed && peek<uint8_t>(0x1A7AF8 + 50) == 1);
+
+    // 17. The Protopet beaten: the end screen's Timewarp reads as his rematch, and the timewarp's
+    // load of Yeedil brings him back with no Rematch now. Challenge mode (another level) does not.
+    phase = OPENRAC_PLAY_PLAYING;
+    travelled = -2;
+    load_level(20);
+    const char* game_text = "\x10Timewarp to before you defeated Qwark.";
+    for (size_t i = 0; i <= std::strlen(game_text); ++i) poke<uint8_t>(kTextAt + i, uint8_t(game_text[i]));
+    auto text = reinterpret_cast<int32_t (*)(int32_t)>(hooks.at("rac2.text.by_id"));
+    CHECK(uint32_t(text(0x123)) == kTextAt);  // before the fight: the game's words
+    const uint32_t pp = place(12, 4509, 7, 0x41);
+    poke<uint8_t>(STORY + 0x55, 1);
+    reinterpret_cast<void (*)(uint32_t, int32_t, int32_t)>(hooks.at("rac2.moby.record_death"))(pp, 0, 0);
+    CHECK(uint32_t(text(0x123)) == kSlotAt);
+    std::string label;
+    for (uint32_t a = kSlotAt; peek<uint8_t>(a) != 0; ++a) label += char(peek<uint8_t>(a));
+    std::printf("  label = %s\n", label.c_str() + 1);
+    CHECK(label == "\x10Timewarp and fight the Protopet again");
+    load_level(20);  // the timewarp
+    CHECK(peek<uint8_t>(STORY + 0x55) == 0 && travelled == -2);
+    CHECK(uint32_t(text(0x123)) == kTextAt);
+    reinterpret_cast<void (*)(uint32_t, int32_t, int32_t)>(hooks.at("rac2.moby.record_death"))(pp, 0, 0);
+    poke<uint8_t>(STORY + 0x55, 1);
+    load_level(0);  // Challenge mode starts a new game elsewhere
+    load_level(20);
+    CHECK(peek<uint8_t>(STORY + 0x55) == 1);
 
     // 16. Not while loading.
     travelled = -2;

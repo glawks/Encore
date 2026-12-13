@@ -29,6 +29,10 @@ Everything is in OpenRAC's menu: press **`**, open the **Encore** tab.
 - **Clear rematch start** goes back to the planet's normal landing spot.
 - **Learn the boss just beaten**: choose it right after beating a boss the mod doesn't know yet.
 
+After the Protopet, the end screen's Timewarp choice reads **Timewarp and fight the Protopet again**:
+it takes you back to Yeedil with the Protopet reset and puts you at his rematch start.
+Challenge mode is unchanged.
+
 In the launcher's settings, **Rematch** picks planets whose boss comes back every time you land
 there (default: Off).
 
