@@ -50,7 +50,7 @@ static uint32_t loads = 1;
 static float hero_at[4] = {12.5f, -40.25f, 7.0f, 1.5f};  // where hero_pose says the hero stands
 static float placed[4] = {0, 0, 0, 0};
 static uint32_t placed_flags = 0;
-static int places = 0;
+static int places = 0, place_refusals = 0;
 
 template <class T> static void poke(uint32_t a, T v) { std::memcpy(&memory[a], &v, sizeof v); }
 template <class T> static T peek(uint32_t a) { T v; std::memcpy(&v, &memory[a], sizeof v); return v; }
@@ -155,10 +155,12 @@ int main(int argc, char** argv) {
     api.hero_pose = [](openrac_pose* p) {
         p->position[0] = hero_at[0]; p->position[1] = hero_at[1]; p->position[2] = hero_at[2];
         p->rotation[2] = hero_at[3];
+        p->level = peek<int32_t>(MAP);
         return OPENRAC_HOOK_OK;
     };
     api.hero_place = [](openrac_mod*, const float pos[3], float yaw, uint32_t flags) {
         placed[0] = pos[0]; placed[1] = pos[1]; placed[2] = pos[2]; placed[3] = yaw;
+        if (place_refusals > 0) { --place_refusals; return OPENRAC_HOOK_REFUSED; }
         placed_flags = flags;
         ++places;
         return OPENRAC_HOOK_OK;
@@ -272,17 +274,35 @@ int main(int argc, char** argv) {
     CHECK(travelled == 1);
     tick(5);
     CHECK(places == 0);  // the level has not reloaded yet
+    // The game first loads its in-between level 98, in a scene: not the planet yet.
+    ++loads;
+    poke<int32_t>(MAP, 98);
+    phase = OPENRAC_PLAY_SCENE;
+    tick(3);
+    CHECK(places == 0);
     phase = OPENRAC_PLAY_LOADING;
     ++loads;
     load_level(1);
     tick();
     CHECK(places == 0);  // still loading
     phase = OPENRAC_PLAY_PLAYING;
-    tick();
+    place_refusals = 0;
+    tick(29);
+    CHECK(places == 0);  // the landing settles first
+    tick(3);
     CHECK(places == 1 && placed[0] == 12.5f && placed[1] == -40.25f && placed[2] == 7.0f && placed[3] == 1.5f);
     CHECK(placed_flags == (OPENRAC_PLACE_INVULNERABLE | OPENRAC_PLACE_GROUND));
     tick(5);
     CHECK(places == 1);  // once only
+    // Going Commando's OpenRAC has no hero_place: his position is written instead.
+    place_refusals = 1000;
+    menu(1);
+    ++loads;
+    load_level(1);
+    tick(40);
+    CHECK(peek<float>(0x189EA0) == 12.5f && peek<float>(0x189EA4) == -40.25f && peek<float>(0x189EA8) == 7.0f
+          && peek<float>(0x189EB8) == 1.5f);
+    place_refusals = 0;
     // A rematch on a planet without a start does not move him.
     load_level(16);
     menu(1);

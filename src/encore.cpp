@@ -35,12 +35,13 @@ struct Disc {
     gaddr groups;  // g_moby_group_flags, 16 bytes a level (chunk 3004)
     gaddr counts;  // g_moby_nibble_table, 0x400 bytes a level (chunk 3005)
     gaddr mobys;   // the moby table: u32 first moby, +4 first dynamic, +8 end
+    gaddr hero;    // g_heroPos: the hero's position (3 floats); his struct starts 0x80 before it
 };
 
 constexpr Disc kDiscs[] = {
-    {"ntsc", 0x001395B8u, 0x001A79F0u, 0x0019B2E8u, 0x0019B4A8u, 0x001B1B5Cu},
-    {"pal", 0x00139638u, 0x001A7A78u, 0x0019B368u, 0x0019B528u, 0x001B1B5Cu},
-    {"ntsc2", 0x001395B8u, 0x001A79F8u, 0x0019B2E8u, 0x0019B4A8u, 0x001B1ADCu},
+    {"ntsc", 0x001395B8u, 0x001A79F0u, 0x0019B2E8u, 0x0019B4A8u, 0x001B1B5Cu, 0x00189EA0u},
+    {"pal", 0x00139638u, 0x001A7A78u, 0x0019B368u, 0x0019B528u, 0x001B1B5Cu, 0x00189F20u},
+    {"ntsc2", 0x001395B8u, 0x001A79F8u, 0x0019B2E8u, 0x0019B4A8u, 0x001B1ADCu, 0x00189EA0u},
 };
 
 constexpr gaddr kMobySize = 0x100;
@@ -48,6 +49,12 @@ constexpr gaddr kMobyState = 0x20;  // u8, 0 until its first update
 constexpr gaddr kMobyGroup = 0xB0;  // u8, its object group, 0xFF none
 constexpr gaddr kMobyUid = 0xB2;    // i16
 constexpr gaddr kMobyClass = 0xAA;  // u16
+
+// The hero's struct, from g_heroPos (OpenRAC's rac2 play.c): rotation (z the yaw), the tick's move,
+// and a vehicle that drives him.
+constexpr gaddr kHeroRot = 0x10;
+constexpr gaddr kHeroVelocity = 0xE0;
+constexpr gaddr kHeroVehicle = 0x2234;
 
 // Built in. Snivelak: proven by OpenRAC's save editor (story byte 0x83, 2 = beaten). Damosel Orbit:
 // the Mothership's end (mothership_destroy_parts, L23_00416388) sets story bytes 0xA1 and 0x88.
@@ -98,6 +105,8 @@ const char* level_name(int level) {
 
 constexpr long kLearnDelay = 15 * 60;   // ticks after a boss's death before learning
 constexpr long kNoticeTicks = 4 * 60;   // how long a notice stays up
+constexpr int kPlaceSettle = 30;      // frames of play after the reload before the hero is moved
+constexpr long kPlaceTicks = 60 * 60;   // how long a rematch start waits for the level and the hero
 
 struct State {
     openrac::Mod* mod = nullptr;
@@ -124,6 +133,8 @@ struct State {
 
     int place_level = -1;          // Rematch now: put the hero at this level's start once it has loaded
     std::uint32_t place_loads = 0; // play_status().loads when the reload was asked
+    long place_tick = 0;           // when it was asked
+    int place_settle = 0;          // frames played since the reloaded level came up
 
     long notice_until = -1;
 };
@@ -291,6 +302,8 @@ void rematch_now() {
     if (start_of(level) != nullptr) {
         g.place_level = level;
         g.place_loads = status.loads;
+        g.place_tick = g.tick;
+        g.place_settle = 0;
     }
 }
 
@@ -305,10 +318,6 @@ void save_learned(const std::string& what) {
 void set_start() {
     const int level = current_level();
     if (level < 0 || level >= encore::kLevels) return;
-    if (!g.mod->has_hero_place()) {
-        notice("Rematch start: this OpenRAC cannot move Ratchet (mod interface 1.14 or later)");
-        return;
-    }
     openrac_pose pose;
     if (!g.mod->hero_pose(pose)) {
         notice("Rematch start: Ratchet is not in the level");
@@ -340,26 +349,55 @@ void clear_start() {
     notice(std::string(level_name(level)) + ": rematch start cleared");
 }
 
-// After Rematch now's reload: once the level is there again, the hero goes to its start. OpenRAC
-// holds the place until the player is in control, so a scene at the landing is waited out.
+// Writes the hero's position and yaw, his move stopped. Not while a vehicle drives him.
+bool write_hero(const encore::Start& st) {
+    const gaddr pos = G(g.disc->hero);
+    const gaddr base = pos - 0x80;
+    if (!in_ram(base, 0x80 + kHeroVehicle + 1) || r8(pos + kHeroVehicle) != 0) return false;
+    auto m = mem();
+    m.write<float>(pos, st.x);
+    m.write<float>(pos + 4, st.y);
+    m.write<float>(pos + 8, st.z);
+    m.write<float>(pos + kHeroRot + 8, st.yaw);
+    for (gaddr i = 0; i < 3; ++i) m.write<float>(pos + kHeroVelocity + 4 * i, 0.0f);
+    return true;
+}
+
+// After Rematch now's reload: once the planet itself is up (not the loading level between, 98)
+// and Ratchet is in it, he goes to its start. OpenRAC holds a place asked in a scene until the
+// player is in control; a refused one is asked again each frame for a while.
 void place_after_rematch() {
     if (g.place_level < 0) return;
+    const int level = g.place_level;
     const openrac_play_status status = g.mod->play_status();
-    if (status.loads == g.place_loads || status.phase == OPENRAC_PLAY_LOADING) return;
-    if (status.phase == OPENRAC_PLAY_FRONT_END || status.phase == OPENRAC_PLAY_NONE) {
+    if (status.phase == OPENRAC_PLAY_FRONT_END || status.phase == OPENRAC_PLAY_NONE
+        || g.tick - g.place_tick > kPlaceTicks) {
+        g.mod->warn(std::string(level_name(level)) + ": OpenRAC would not move Ratchet to the rematch start");
         g.place_level = -1;
         return;
     }
-    const int level = g.place_level;
-    g.place_level = -1;
-    if (current_level() != level) return;  // the reload went somewhere else
+    if (status.loads == g.place_loads || status.phase == OPENRAC_PLAY_LOADING) return;
+    if (status.level != level || current_level() != level) return;
+    openrac_pose pose;
+    if (!g.mod->hero_pose(pose) || pose.level != level) return;
     const encore::Start* st = start_of(level);
-    if (st == nullptr) return;
+    if (st == nullptr) {
+        g.place_level = -1;
+        return;
+    }
+    // Give the landing a moment to finish putting him at the planet's own spot.
+    if (status.phase != OPENRAC_PLAY_PLAYING) {
+        g.place_settle = 0;
+        return;
+    }
+    if (++g.place_settle < kPlaceSettle) return;
     const float position[3] = {st->x, st->y, st->z};
-    if (g.mod->hero_place(position, st->yaw, OPENRAC_PLACE_INVULNERABLE | OPENRAC_PLACE_GROUND)) {
+    // OpenRAC's own place where the port has it (Ratchet & Clank 1 today), else his position
+    // written as a teleport does, which his next update carries to his body and the camera.
+    if (g.mod->hero_place(position, st->yaw, OPENRAC_PLACE_INVULNERABLE | OPENRAC_PLACE_GROUND)
+        || write_hero(*st)) {
         log(std::string(level_name(level)) + ": Ratchet put at the rematch start");
-    } else {
-        g.mod->warn(std::string(level_name(level)) + ": OpenRAC would not move Ratchet to the rematch start");
+        g.place_level = -1;
     }
 }
 
@@ -536,4 +574,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.3.2", load)
+OPENRAC_MOD_CPP("encore", "0.3.3", load)
