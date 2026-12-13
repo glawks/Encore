@@ -369,7 +369,29 @@ int main(int argc, char** argv) {
     CHECK(peek<uint8_t>(FLUSH) == 0);
     phase = OPENRAC_PLAY_PLAYING;
 
-    // 13. Not while loading.
+    // 13. Quick rematch on Oozla: Swamp Monster I's mobys come off both killed lists (by group 8
+    // and by uid 228), others stay; with a start and a checkpoint, the respawn point moves there.
+    constexpr uint32_t KILLED = 0x210D40 + 0x464, CP = 0x2119B0;
+    load_level(4);
+    load_level(1);
+    menu(3);  // start at hero_at
+    poke<uint8_t>(KILLED + 228, 10);
+    poke<uint8_t>(KILLED + 229, 10);
+    poke<uint8_t>(CP + 0x464 + 229, 10);
+    poke<uint8_t>(KILLED + 5, 3);  // an enemy of group 1
+    poke<int32_t>(CP, 1);
+    places = 0;
+    menu(5);
+    CHECK(peek<uint8_t>(KILLED + 228) == 0 && peek<uint8_t>(KILLED + 229) == 0 && peek<uint8_t>(CP + 0x464 + 229) == 0);
+    CHECK(peek<uint8_t>(KILLED + 5) == 3);
+    CHECK(peek<float>(CP + 0x10) == 12.5f && peek<float>(CP + 0x14) == -40.25f && peek<float>(CP + 0x28) == 1.5f);
+    poke<uint8_t>(FLUSH, 0);
+    ++loads;
+    load_level(1, 1);
+    tick(400);
+    CHECK(places == 0);  // the game put him there itself
+
+    // 14. Not while loading.
     travelled = -2;
     phase = OPENRAC_PLAY_LOADING;
     menu(1);

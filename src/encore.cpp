@@ -36,12 +36,14 @@ struct Disc {
     gaddr counts;  // g_moby_nibble_table, 0x400 bytes a level (chunk 3005)
     gaddr mobys;   // the moby table: u32 first moby, +4 first dynamic, +8 end
     gaddr hero;    // g_heroPos: the hero's position (3 floats); his struct starts 0x80 before it
+    gaddr killed;      // g_bolt_collection_table: +0x464, a byte per moby uid, its group + 2 once killed
+    gaddr checkpoint;  // g_bolt_collection_checkpoint: the same at the last checkpoint, and where he respawns
 };
 
 constexpr Disc kDiscs[] = {
-    {"ntsc", 0x001395B8u, 0x001A79F0u, 0x0019B2E8u, 0x0019B4A8u, 0x001B1B5Cu, 0x00189EA0u},
-    {"pal", 0x00139638u, 0x001A7A78u, 0x0019B368u, 0x0019B528u, 0x001B1B5Cu, 0x00189F20u},
-    {"ntsc2", 0x001395B8u, 0x001A79F8u, 0x0019B2E8u, 0x0019B4A8u, 0x001B1ADCu, 0x00189EA0u},
+    {"ntsc", 0x001395B8u, 0x001A79F0u, 0x0019B2E8u, 0x0019B4A8u, 0x001B1B5Cu, 0x00189EA0u, 0x00210D40u, 0x002119B0u},
+    {"pal", 0x00139638u, 0x001A7A78u, 0x0019B368u, 0x0019B528u, 0x001B1B5Cu, 0x00189F20u, 0x00210DC0u, 0x00211A30u},
+    {"ntsc2", 0x001395B8u, 0x001A79F8u, 0x0019B2E8u, 0x0019B4A8u, 0x001B1ADCu, 0x00189EA0u, 0x00210D40u, 0x002119B0u},
 };
 
 constexpr gaddr kMobySize = 0x100;
@@ -55,7 +57,14 @@ constexpr gaddr kMobyClass = 0xAA;  // u16
 constexpr gaddr kHeroRot = 0x10;
 constexpr gaddr kHeroVelocity = 0xE0;
 constexpr gaddr kHeroVehicle = 0x2234;
-constexpr gaddr kHeroFlush = 0x2241;  // g_hero_state + 0x22C1: the level loop reloads in place
+constexpr gaddr kHeroFlush = 0x2241;
+// In the killed tables (level_capture_checkpoint_state): the bytes by uid, and the checkpoint's
+// active word, respawn position and rotation.
+constexpr gaddr kKilled = 0x464;
+constexpr int kKilledCount = 0x7FF;
+constexpr gaddr kCheckpointActive = 0x00;
+constexpr gaddr kCheckpointPos = 0x10;
+constexpr gaddr kCheckpointRot = 0x20;  // g_hero_state + 0x22C1: the level loop reloads in place
 
 // Built in. Snivelak: proven by OpenRAC's save editor (story byte 0x83, 2 = beaten). Damosel Orbit:
 // the Mothership's end (mothership_destroy_parts, L23_00416388) sets story bytes 0xA1 and 0x88.
@@ -284,6 +293,46 @@ void learn(const char* reason) {
 
 // ---- Rematch now -----------------------------------------------------------------------------
 
+// A level made again in place (as after a death) leaves out every moby killed this visit, whatever
+// the flags say. So for a quick rematch the bosses' mobys are taken off both lists: those of the
+// recipe's groups and its uids. Returns how many.
+int unkill_bosses(int level) {
+    std::set<int> groups, uids;
+    for (const encore::Recipes* rs : {&g.builtin, &g.learned}) {
+        auto it = rs->find(level);
+        if (it == rs->end()) continue;
+        for (const auto& [group, value] : it->second.groups) groups.insert(group);
+        uids.insert(it->second.counts.begin(), it->second.counts.end());
+    }
+    int n = 0;
+    for (const gaddr table : {G(g.disc->killed), G(g.disc->checkpoint)}) {
+        const gaddr list = table + kKilled;
+        if (!in_ram(list, kKilledCount)) continue;
+        for (int uid = 0; uid < kKilledCount; ++uid) {
+            const std::uint8_t v = r8(list + uid);
+            if (v == 0) continue;
+            if (uids.count(uid) != 0 || (v >= 2 && groups.count(v - 2) != 0)) {
+                w8(list + uid, 0);
+                ++n;
+            }
+        }
+    }
+    return n;
+}
+
+// Quick rematch with a start: the checkpoint's respawn point moved there, so the game itself puts
+// him on it. False with no checkpoint yet this visit.
+bool move_checkpoint(const encore::Start& st) {
+    const gaddr cp = G(g.disc->checkpoint);
+    if (!in_ram(cp, kKilled) || mem().read<std::int32_t>(cp + kCheckpointActive) == 0) return false;
+    auto m = mem();
+    m.write<float>(cp + kCheckpointPos, st.x);
+    m.write<float>(cp + kCheckpointPos + 4, st.y);
+    m.write<float>(cp + kCheckpointPos + 8, st.z);
+    m.write<float>(cp + kCheckpointRot + 8, st.yaw);
+    return true;
+}
+
 // Rematch now. `quick`: no travel, the level made again in place as after a death (the level loop
 // reloads when the hero's flush byte is set: hero_record_play_counters' last step, without its
 // death counts or fade), so no landing and no in-between level.
@@ -311,10 +360,16 @@ void rematch_now(bool quick) {
         g.learn_pending = false;
     }
     g.force_level = level;
+    bool placed_by_game = false;
     if (quick) {
+        const int unkilled = unkill_bosses(level);
+        const encore::Start* st = start_of(level);
+        placed_by_game = st != nullptr && move_checkpoint(*st);
         w8(pos + kHeroFlush, 1);
         g.quick_tick = g.tick;
-        log(std::string(level_name(level)) + ": quick rematch, the level made again in place");
+        log(std::string(level_name(level)) + ": quick rematch, the level made again in place ("
+            + std::to_string(unkilled) + " boss mobys brought back"
+            + (placed_by_game ? ", respawn at the rematch start)" : ")"));
     }
     const int result = quick ? OPENRAC_HOOK_OK : g.mod->play_travel(level);
     if (result != OPENRAC_HOOK_OK) {
@@ -324,7 +379,7 @@ void rematch_now(bool quick) {
         return;
     }
     if (!quick) log(std::string(level_name(level)) + ": rematch now, reloading the level");
-    if (start_of(level) != nullptr) {
+    if (start_of(level) != nullptr && !placed_by_game) {
         g.place_level = level;
         g.place_loads = status.loads;
         g.place_tick = g.tick;
@@ -619,4 +674,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.3.6", load)
+OPENRAC_MOD_CPP("encore", "0.3.7", load)
