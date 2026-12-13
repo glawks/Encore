@@ -34,8 +34,8 @@ there (default: Off).
 
 | Planet | Boss | How it comes back |
 |---|---|---|
-| Oozla | Swamp Monster I and II | **Automatic.** Clears the boss's own object-group bit just before his first update |
-| Endako | Thug Leader's boss | **Automatic.** Same as Oozla |
+| Oozla | Swamp Monster I and II | **Built in.** Learned in game (proven), each with its own start |
+| Endako | Thug Leader's boss | **Built in.** Learned in game, with a start just before the fight |
 | Snivelak | Thug Leader's mech | **Built in.** Story byte 0x83 (proven) |
 | Damosel Orbit | Mothership | **Built in.** Story bytes 0xA1 and 0x88, read from the fight's end code |
 | Siberius, Dobbo, Yeedil | Thief, first mech, Protopet | Learned once (automatically for Siberius and Yeedil, with Learn in the Encore tab for Dobbo) |
