@@ -394,7 +394,7 @@ int main(int argc, char** argv) {
     ++loads;
     load_level(1, 1);
     tick(400);
-    CHECK(places == 0);  // the game put him there itself
+    CHECK(places == 1);  // and moved there after the restart too, in case the level's start did not
 
     // 14. Oozla's two bosses. Next boss picks Swamp Monster II: his start, his recipe, his gate only.
     settings["rematch"] = "off";

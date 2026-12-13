@@ -178,6 +178,7 @@ struct State {
     int place_level = -1;          // Rematch now: put the hero at this level's start once it has loaded
     int place_key = -1;            // the recipe whose start it is
     std::uint32_t place_loads = 0; // play_status().loads when the reload was asked
+    bool place_loaded = false;     // the level's load has run since (Level_Load: a reload in place too)
     long place_tick = 0;           // when it was asked
     int place_settle = 0;          // frames played since the reloaded level came up
     int place_still = 0;           // of those, the last frames he stood still
@@ -434,10 +435,13 @@ void rematch_now(bool quick) {
         log(std::string(level_name(level)) + ": rematch now (" + boss_name(level, g.force_boss)
             + "), reloading the level");
     }
-    if (start_of(chosen_key(level)) != nullptr && !placed_by_game) {
+    // Moved there after the reload too: a level's own start can put him elsewhere after a restart in
+    // place (Endako's, by its story byte 0x0D), whatever the checkpoint says.
+    if (start_of(chosen_key(level)) != nullptr) {
         g.place_level = level;
         g.place_key = chosen_key(level);
         g.place_loads = status.loads;
+        g.place_loaded = false;
         g.place_tick = g.tick;
         g.place_settle = g.place_still = 0;
     }
@@ -513,7 +517,7 @@ void place_after_rematch() {
         g.place_level = -1;
         return;
     }
-    if (status.loads == g.place_loads || status.phase == OPENRAC_PLAY_LOADING) return;
+    if ((status.loads == g.place_loads && !g.place_loaded) || status.phase == OPENRAC_PLAY_LOADING) return;
     if (status.level != level || current_level() != level) return;
     openrac_pose pose;
     if (!g.mod->hero_pose(pose) || pose.level != level) return;
@@ -554,6 +558,7 @@ void before_level_load(int resume) {
         learn("on leaving");
     }
 
+    g.place_loaded = true;
     const bool forced = g.force_level == level;
     const int forced_boss = g.force_boss;
     g.force_level = -1;
@@ -801,4 +806,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.4.3", load)
+OPENRAC_MOD_CPP("encore", "0.4.4", load)
