@@ -241,26 +241,26 @@ int main(int argc, char** argv) {
     gate(nullptr, 9, OPENRAC_MOBY_BEFORE);
     CHECK(peek<uint8_t>(GROUPS + 1 * 16 + 4) == 0x03);
 
-    // 6. Learning: a Yeedil boss dies; 15 s later his flags are a recipe, kept in the setting.
-    load_level(20);
-    const uint32_t yb = place(12, 4509, 7, 0x41);
+    // 6. Learning: the Endako boss dies; 15 s later his flags are a recipe, kept in the setting.
+    load_level(3);
+    const uint32_t yb = place(12, 3210, 7, 0x41);
     poke<uint8_t>(STORY + 0x55, 1);
-    poke<uint8_t>(GROUPS + 20 * 16 + 7, 0x80);
-    poke<uint8_t>(COUNTS + 20 * 0x400 + 0x20, 0x10);  // uid 0x41's count
+    poke<uint8_t>(GROUPS + 3 * 16 + 7, 0x80);
+    poke<uint8_t>(COUNTS + 3 * 0x400 + 0x20, 0x10);  // uid 0x41's count
     reinterpret_cast<void (*)(uint32_t, int32_t, int32_t)>(hooks.at("rac2.moby.record_death"))(yb, 0, 0);
     tick(15 * 60 + 1);
     std::printf("  learned = %s\n", settings["learned"].c_str());
-    CHECK(settings["learned"] == "20:s55=00,g7=00,n41");
-    // Rematch now on Yeedil puts them back.
+    CHECK(settings["learned"] == "3:s55=00,g7=00,n41");
+    // Rematch now on Endako puts them back.
     menu(1);
-    CHECK(travelled == 20);
-    load_level(20);
-    CHECK(peek<uint8_t>(STORY + 0x55) == 0 && peek<uint8_t>(GROUPS + 20 * 16 + 7) == 0
-          && peek<uint8_t>(COUNTS + 20 * 0x400 + 0x20) == 0);
+    CHECK(travelled == 3);
+    load_level(3);
+    CHECK(peek<uint8_t>(STORY + 0x55) == 0 && peek<uint8_t>(GROUPS + 3 * 16 + 7) == 0
+          && peek<uint8_t>(COUNTS + 3 * 0x400 + 0x20) == 0);
 
     // 7. A reload after a death on the same planet keeps the boss as he is.
     poke<uint8_t>(STORY + 0x55, 1);
-    load_level(20, 1);
+    load_level(3, 1);
     CHECK(peek<uint8_t>(STORY + 0x55) == 1);
 
     // 8. Learn from the menu after an unknown boss on Dobbo: the visit's changes become a recipe.
@@ -335,7 +335,7 @@ int main(int argc, char** argv) {
     load_level(1);
     menu(4);
     CHECK(settings["learned"].find("1:p") == std::string::npos);
-    CHECK(settings["learned"].find("20:s55=00") != std::string::npos);
+    CHECK(settings["learned"].find("3:s55=00") != std::string::npos);
 
     // 11. Swamp Monster I beaten, Rematch now at once: his kill counter is learned and cleared.
     settings["learned"] = "";
@@ -454,33 +454,6 @@ int main(int argc, char** argv) {
     load_level(1);
     pickup(0x900000);
     CHECK(!pickup_removed && peek<uint8_t>(0x1A7AF8 + 50) == 1);
-
-    // 17. The Protopet beaten: the end screen's Timewarp reads as his rematch, and the timewarp's
-    // load of Yeedil brings him back with no Rematch now. Challenge mode (another level) does not.
-    phase = OPENRAC_PLAY_PLAYING;
-    travelled = -2;
-    load_level(20);
-    const char* game_text = "Congratulations!\x10" "Challenge Mode\n\x11" "Timewarp to before you defeated\nQwark.";
-    auto put_text = [&](const char* t) { for (size_t i = 0; i <= std::strlen(t); ++i) poke<uint8_t>(kTextAt + i, uint8_t(t[i])); };
-    auto get_text = [&]() { std::string r; for (uint32_t a = kTextAt; peek<uint8_t>(a) != 0; ++a) r += char(peek<uint8_t>(a)); return r; };
-    put_text(game_text);
-    auto text = reinterpret_cast<int32_t (*)(int32_t)>(hooks.at("rac2.text.by_id"));
-    text(0x123);
-    CHECK(get_text() == game_text);  // before the fight: the game's words
-    const uint32_t pp = place(12, 4509, 7, 0x41);
-    poke<uint8_t>(STORY + 0x55, 1);
-    reinterpret_cast<void (*)(uint32_t, int32_t, int32_t)>(hooks.at("rac2.moby.record_death"))(pp, 0, 0);
-    CHECK(uint32_t(text(0x123)) == kTextAt);
-    std::printf("  label = %s\n", get_text().c_str());
-    CHECK(get_text() == "Congratulations!\x10" "Challenge Mode\n\x11" "Timewarp and fight the Protopet again.");
-    load_level(20);  // the timewarp
-    CHECK(peek<uint8_t>(STORY + 0x55) == 0 && travelled == -2);
-    CHECK(get_text() == game_text);  // the game's words back
-    reinterpret_cast<void (*)(uint32_t, int32_t, int32_t)>(hooks.at("rac2.moby.record_death"))(pp, 0, 0);
-    poke<uint8_t>(STORY + 0x55, 1);
-    load_level(0);  // Challenge mode starts a new game elsewhere
-    load_level(20);
-    CHECK(peek<uint8_t>(STORY + 0x55) == 1);
 
     // 18. The log of story flags and bosses: Siberius with its boss in the moby table.
     load_level(7);

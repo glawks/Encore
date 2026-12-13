@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.4
+
+- Removed Dobbo's and Damosel Orbit's giant Clank fights (you can replay them in the game anyway) and Yeedil's Protopet, with the end screen's Timewarp relabel. Encore no longer touches those fights or that screen.
+
 ## 0.5.3
 
 - Siberius thief rematch: Encore takes Tabora off the ship's map (and its "visited" mark) while you fight her, because the chase and the truck door stay shut while Tabora is unlocked. Tabora comes back as soon as she is beaten (without a second copy on the map) or when you leave Siberius.

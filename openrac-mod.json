@@ -2,7 +2,7 @@
   "format": 2,
   "id": "encore",
   "name": "Encore: boss rematches",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "author": "glawks",
   "description": "Fight Going Commando's bosses again, as often as you like. Open OpenRAC's menu (the ` key), go to the Encore tab and choose Rematch boss now: the planet reloads with its boss waiting, and Ratchet is put just before the fight. Built in: both Oozla Swamp Monsters, Endako, Snivelak, Dobbo, the Protopet (Yeedil) and the Mothership. Other bosses are learned once when beaten.",
   "license": "GPL-3.0-or-later",
@@ -19,7 +19,6 @@
     "rac2.level.load",
     "rac2.moby.record_death",
     "rac2.moby.box_breaker_pickup.update",
-    "rac2.text.by_id",
     "rac2.planet.unlock"
   ],
   "settings": [

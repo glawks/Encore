@@ -5,7 +5,7 @@ lets you fight bosses you've already beaten, as often as you like. Press **`**, 
 tab, choose **Rematch boss now**, and the planet reloads with its boss waiting, with Ratchet dropped
 just before the fight where a start spot is known.
 
-## Boss status (0.5.3)
+## Boss status (0.5.4)
 
 | Planet | Boss | Status | Notes |
 |---|---|---|---|
@@ -13,11 +13,10 @@ just before the fight where a start spot is known.
 | Oozla | Swamp Monster II | **Works** (tested in game) | Built in. Pick him with *Next boss on this planet*. Starts inside the pipe past the Box Breaker door; the door and his Box Breaker are handled even if you own it |
 | Endako | Endako boss | **Works** (tested in game) | Built in, starts just before the fight |
 | Snivelak | Thug Leader's mech | **Works** (tested in game) | Built in, starts just before the fight |
-| Dobbo | First mech | **Works** (tested in game) | Built in, mostly a quick trip back: the fight is repeatable anyway. No start spot |
-| Yeedil | Protopet | **Works** (tested in game) | Built in. You land at the level start, next to the warp pad that takes you to his arena (the arena only loads through the pad, so Encore can't drop you inside it). After beating him, the end screen's Timewarp reads *Timewarp and fight the Protopet again* |
-| Damosel Orbit | Mothership | Built in, **untested** | Flags read from the game's code; not tried in game yet |
 | Siberius | Thief | **Works** (tested in game, 0.5.3) | Built in. Comes back even on a save past Siberius; Tabora leaves the ship's map during the fight and returns when she is beaten or you leave. Walk to her from the landing (no start spot: the chase is set up on the way) |
 | Maktar, Joba | Arena fights | Not covered | Use the arenas themselves |
+| Dobbo, Damosel Orbit | Giant Clank fights | Not covered | Repeatable in the game anyway |
+| Yeedil | Protopet | Not covered | |
 
 Other bosses Encore doesn't know yet can be learned: beat one with Encore running (or choose
 *Learn the boss just beaten*), and the recipe is saved in the `learned` setting. Share that line
@@ -55,10 +54,6 @@ Everything is in OpenRAC's menu: press **`**, open the **Encore** tab.
 - **Learn the boss just beaten**: choose it right after beating a boss the mod doesn't know yet.
 - **Log story flags and bosses here** writes the story flags that are set, this planet's object groups and its boss mobys to the log, to find what keeps a boss away.
 
-After the Protopet, the end screen's Timewarp choice reads **Timewarp and fight the Protopet again**:
-it takes you back to Yeedil's landing with the Protopet reset; take the warp pad there to fight him.
-Challenge mode is unchanged.
-
 In the launcher's settings, **Rematch** picks planets whose boss comes back every time you land
 there (default: Off).
 
@@ -95,7 +90,7 @@ repository's link in the launcher. Check a download with
 - `tests/test_recipes.cpp`: the recipe text (shared with the Luau version), merging, and learning.
 - `tests/host_test.cpp`: loads the built library into a fake OpenRAC with a pretend game memory and
   moby table. It covers Rematch now and Learn from OpenRAC's menu, the Endako and Oozla group resets
-  on a boss's first update only, classes and planets that aren't touched, learning a Yeedil boss
+  on a boss's first update only, classes and planets that aren't touched, learning the Endako boss
   and rematching him, reloads after a death, and refusing while a level loads.
 
 The bosses marked tested in the table were checked by hand in the real game.

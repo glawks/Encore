@@ -3,9 +3,9 @@
 //
 // Three ways a boss is brought back, on a planet chosen in the settings or by "Rematch now":
 //   1. Recipes (recipes.hpp): as the level starts loading, the boss's progress flags are put back
-//      to their values from before the fight. Snivelak's and the Mothership's are built in; others
+//      to their values from before the fight. Snivelak's and others are built in; more
 //      are learned when the player beats the boss, or pasted into kBuiltinRecipes.
-//   2. The boss's own group: Oozla's, Endako's and Yeedil's bosses look, on their first update, at
+//   2. The boss's own group: Oozla's and Endako's bosses look, on their first update, at
 //      their object group's "done" bit (g_moby_group_flags[(moby[0xB0] & 0x7F) + level * 16] &
 //      0x80) and remove themselves when it is set. The mod watches each moby's first update and
 //      clears that bit just before it for the bosses' classes, so no recipe is needed for them.
@@ -69,20 +69,18 @@ constexpr gaddr kCheckpointActive = 0x00;
 constexpr gaddr kCheckpointPos = 0x10;
 constexpr gaddr kCheckpointRot = 0x20;  // g_hero_state + 0x22C1: the level loop reloads in place
 
-// Built in. Snivelak: proven by OpenRAC's save editor (story byte 0x83, 2 = beaten). Damosel Orbit:
-// the Mothership's end (mothership_destroy_parts, L23_00416388) sets story bytes 0xA1 and 0x88.
+// Built in. Snivelak: proven by OpenRAC's save editor (story byte 0x83, 2 = beaten).
+// Left out on purpose (tom, 0.5.4): Dobbo's and Damosel Orbit's giant Clank fights (repeatable in
+// the game anyway) and Yeedil's Protopet (his arena only loads through the warp pad).
 // To ship more bosses, add a player's "Learned bosses" text here, after a ';'.
 // Learned in the game (tom, 0.3.7 and 0.4.0): Oozla's Swamp Monsters I and II and Snivelak, each with a rematch start
-// just before the fight. Mothership from the decompilation.
+// just before the fight.
 constexpr const char* kBuiltinRecipes =
     "1:s7b=00,s9e=01,sa8=00,g8=00,ga=00,gc=3f,ne4,ne5,nfd,p297.57/519.53/109.00/2.742;"
     "1.2:s9e=00,g0=00,g3=00,n1,n5c,n22c,n22d,n22e,n22f,n230,p406.34/635.15/128.30/0.020;"
     "3:s0a=00,s0b=00,s0d=00,g4=00,g5=00,g8=00,gb=00,n6,n4f,ncb,ncc,nce,n105,n10b,n10c,n10d,n10e,n10f,n110,n111,n112,n115,n116,n11b,n11c,n11d,n11e,n11f,n120,n121,n122,n123,n124,n125,n126,n127,n165,n1bf,n1c0,n1c2,n1c3,n1c4,n1c5,n1c6,n1c7,n1c8,n1c9,n1ca,n1cb,n1cc,n1cd,n1ce,n1cf,n1d5,n207,n20a,n20b,n20c,n20d,n215,n216,n217,n218,n219,n21a,n21b,n21c,n21d,n21e,n21f,n220,n22a,n22b,n22c,n22d,n22e,n22f,n230,n231,n232,n233,n234,n235,n4f7,n4fc,n4fd,n5a4,n5a5,n620,p433.95/374.98/155.00/-0.884;"
     "7:s72=00,s9c=04,g0=00,g1=00,g3=00,g4=00,n52;"
-    "9:s2d=01;"
-    "16:s83=00,s99=04,n86,n9b,n9c,n9d,n9e,n9f,na0,na1,na2,na3,na4,p633.40/521.31/100.00/-2.923;"
-    "20:g4=00,ga=00,n1a,n59,nb1,nb5,nb7,nb9,nc5,n1a3,n1ab,n1ac,n1ad,n1af,n1b0,n1b1,n1cc,n1ce,n1cf,n1d0,n1d2,n1dd,n1e0,n1e3,n1e6,n1fd,n1ff,n200,n201,n202,n203,n204,n205,n206,n207,n208,n209,n20a,n20b,n20c,n20d,n20e,n215,n216,n218,n21a,n220,n221,n222,n223,n224,n226,n228,n22f,n230,n246,n247,n248,n249,n24a,n24b,n24c,n24d,n24e,n25d,n25e,n25f,n260,n26f,n272,n273,n274,n275,n278,n279,n27a,n27b,n27c,n27d,n27e,n27f,n280,n281,n282,n283,n284,n733,n734,n735,n736,n737,n738,n739,n740,n743,n746,n747,n748,n749,n74a,n74b,n74c,n74d,n74e,n74f,n750,n751,n756,n758,n759,n777,n779,n77a,n77d,n77e,n77f,n780,n781,n783,n784,n786,n787,n788,n78c,n78d,n793,n799,n79f,n7a1,n7a2,n7a3,n7a6,n7a7,n7a8,n7a9,n7aa,n7ab,n7ac,n7ad,n7ae,n7af,n7b0,n7b1,n7b2;"
-    "23:s88=00,sa1=00";
+    "16:s83=00,s99=04,n86,n9b,n9c,n9d,n9e,n9f,na0,na1,na2,na3,na4,p633.40/521.31/100.00/-2.923";
 
 // Boss classes per level (rac2-decomp docs/game/moby-dispatch.tsv and the bosses' update code).
 // A first update of one is where its group bit is cleared; a death of one starts learning.
@@ -103,9 +101,6 @@ constexpr Boss kBosses[] = {
     {3, 1, 3210, "Endako boss", true},        // L03_003F4638 / 003F5590: reads and marks its group
     {7, 1, 3679, "Siberius boss", false},
     {16, 1, 3961, "Thug Leader", false},      // story byte 0x83 (built-in recipe)
-    {20, 1, 4509, "Yeedil boss", false},
-    {20, 1, 4576, "Yeedil boss", false},
-    {23, 1, 3967, "Mothership", false},       // story bytes 0xA1, 0x88 (built-in recipe)
 };
 
 // How many bosses a planet has (at least 1), and the name of its boss `number`.
@@ -150,7 +145,6 @@ constexpr int kPlaceSettleMax = 6 * 60; // past this, moved even if he never sto
 constexpr int kStillFrames = 10;       // frames standing still that end the landing's walk
 constexpr float kStillSpeed = 0.5f;    // game units a second that count as still
 constexpr long kQuickTicks = 5 * 60;   // how long a quick rematch waits for the level loop
-constexpr int kYeedil = 20;  // the last boss, the Protopet
 constexpr long kPlaceTicks = 60 * 60;   // how long a rematch start waits for the level and the hero
 
 struct State {
@@ -191,14 +185,12 @@ struct State {
     int place_settle = 0;          // frames played since the reloaded level came up
     int place_still = 0;           // of those, the last frames he stood still
     long quick_tick = -1;          // when Quick rematch asked the level loop to reload
-    bool timewarp_rematch = false; // the Protopet is beaten: the end screen's Timewarp is a rematch
 
     long notice_until = -1;
 };
 
 State g;
 
-void unrelabel();  // the end screen's words back (below)
 
 openrac::Memory mem() { return g.mod->memory(); }
 
@@ -612,24 +604,6 @@ void before_level_load(int resume) {
 
     g.place_loaded = true;
     if (level != kSiberius) show_tabora("left Siberius");
-    if (g.timewarp_rematch) {
-        g.timewarp_rematch = false;
-        unrelabel();
-        if (level == kYeedil && g.force_level < 0) {
-            g.chosen[level] = 1;
-            g.force_level = level;
-            g.force_boss = 1;
-            log("Yeedil: timewarp after the Protopet, so he is back for a rematch");
-            if (start_of(chosen_key(level)) != nullptr) {
-                const openrac_play_status status = g.mod->play_status();
-                g.place_level = level;
-                g.place_key = chosen_key(level);
-                g.place_loads = status.loads;
-                g.place_tick = g.tick;
-                g.place_settle = g.place_still = 0;
-            }
-        }
-    }
     const bool forced = g.force_level == level;
     const int forced_boss = g.force_boss;
     g.force_level = -1;
@@ -711,9 +685,6 @@ void after_record_death(gaddr moby) {
         + ", group " + std::to_string(r8(moby + kMobyGroup)) + ")");
     g.boss_uid = uid >= 0 ? uid : -1;
     g.boss_seen_tick = g.tick;
-    // The last boss: the end screen that follows offers Challenge mode or a Timewarp back to
-    // Yeedil's start; the Timewarp becomes his rematch (from the start set by the cutscene spot).
-    if (level == kYeedil) g.timewarp_rematch = true;
     g.learn_pending = false;
     g.learn_boss = boss->number;
 }
@@ -878,71 +849,6 @@ bool swamp_monster_ii_back() {
            && (g.armed_boss == 0 || g.armed_boss == kSwampMonsterII);
 }
 
-// ---- The end screen's Timewarp ---------------------------------------------------------------
-
-constexpr const char* kTimewarpText = "Timewarp";
-constexpr const char* kTimewarpLabels[] = {"Timewarp and fight the Protopet again.", "Fight the Protopet again."};
-constexpr gaddr kTextMax = 2048;  // the longest game text looked through
-
-// The game's string changed in place (its own memory: the screen's text can be longer than the
-// port's slots), with what it said, to put back once the rematch is no longer behind the choice.
-struct Relabel {
-    gaddr at = 0;
-    std::string was, now;
-} g_relabel;
-
-std::string read_text(gaddr a) {
-    std::string t;
-    for (gaddr i = 0; i < kTextMax && in_ram(a + i); ++i) {
-        const char c = static_cast<char>(r8(a + i));
-        if (c == 0) break;
-        t += c;
-    }
-    return t;
-}
-
-void write_text(gaddr a, const std::string& t) {
-    for (std::size_t i = 0; i < t.size(); ++i) w8(a + static_cast<gaddr>(i), static_cast<std::uint8_t>(t[i]));
-    w8(a + static_cast<gaddr>(t.size()), 0);
-}
-
-// Puts the end screen's words back, if they are still the ones Encore wrote there.
-void unrelabel() {
-    if (g_relabel.at != 0 && read_text(g_relabel.at) == g_relabel.now) write_text(g_relabel.at, g_relabel.was);
-    g_relabel = Relabel{};
-}
-
-// The Timewarp choice's text, relabelled while the Protopet's rematch waits behind it: the words
-// from "Timewarp" to "Qwark." become the new label, the rest of the screen's text is kept.
-std::int32_t relabel_text(const openrac::Original<std::int32_t(std::int32_t)>& original, std::int32_t id) {
-    const std::int32_t text = original(id);
-    if (!g.timewarp_rematch) return text;
-    const gaddr a = static_cast<gaddr>(text);
-    if (a == 0 || a == g_relabel.at || !in_ram(a)) return text;
-    const std::string t = read_text(a);
-    const std::size_t from = t.find(kTimewarpText);
-    if (from == std::string::npos) return text;
-    std::size_t to = t.find("Qwark", from);
-    if (to == std::string::npos) {
-        log("Timewarp's text (id " + std::to_string(id) + ") has no Qwark: " + t.substr(from, 80));
-        return text;
-    }
-    to += 5;
-    if (to < t.size() && t[to] == '.') ++to;
-    for (const char* label : kTimewarpLabels) {
-        const std::string l = label;
-        if (l.size() > to - from) continue;
-        unrelabel();
-        g_relabel.at = a;
-        g_relabel.was = t;
-        g_relabel.now = t.substr(0, from) + l + t.substr(to);
-        write_text(a, g_relabel.now);
-        log("the end screen's Timewarp now reads: " + l + " (text id " + std::to_string(id) + ")");
-        break;
-    }
-    return text;
-}
-
 // ---- Load ------------------------------------------------------------------------------------
 
 void load(openrac::Mod& mod) {
@@ -986,7 +892,6 @@ void load(openrac::Mod& mod) {
         if (had != 0) w8(item, had);
     });
 
-    mod.hook<openrac::rac2::Text_ById>([](auto original, std::int32_t id) { return relabel_text(original, id); });
 
     try {
         mod.on_moby_update(&moby_gate);
@@ -1004,4 +909,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.5.3", load)
+OPENRAC_MOD_CPP("encore", "0.5.4", load)
