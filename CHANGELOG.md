@@ -1,0 +1,15 @@
+# Changelog
+
+## 0.5.0 (first public release)
+
+- **Rematch boss now** in OpenRAC's Encore tab: reloads the planet with its boss back.
+- Built-in rematches for Swamp Monster I and II (Oozla), the Endako boss, the Thug Leader's mech
+  (Snivelak), Dobbo's first mech, the Protopet (Yeedil) and the Mothership (Damosel Orbit, untested).
+- Rematch start spots: Ratchet is put just before the fight; set your own with *Set rematch start here*.
+- *Next boss on this planet* for Oozla's two Swamp Monsters.
+- Swamp Monster II works even with the Box Breaker owned.
+- The Protopet's end screen: Timewarp becomes *Timewarp and fight the Protopet again*.
+- Learning: bosses Encore doesn't know are learned when beaten, and saved in the `learned` setting.
+- *Quick rematch* (experimental): restarts the planet in place, like after a death.
+- *Log story flags and bosses here*, for finding what keeps a boss away.
+- Known gaps: the Siberius thief doesn't come back on a save past Siberius; the Mothership is untested.

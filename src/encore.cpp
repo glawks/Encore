@@ -952,4 +952,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.4.14", load)
+OPENRAC_MOD_CPP("encore", "0.5.0", load)

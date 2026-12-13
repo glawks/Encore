@@ -1,8 +1,33 @@
-# Encore (native): boss rematches on demand
+# Encore: boss rematches for Going Commando
 
-The native C++ version of Encore for Going Commando (NTSC-U, PAL and NTSC-U v2.00) on OpenRAC.
-It adds **Rematch now**, which reloads the planet you're on with its boss waiting for you, so you
-can fight him as many times as you like.
+Encore is an OpenRAC mod for Ratchet & Clank: Going Commando (NTSC-U, PAL and NTSC-U v2.00) that
+lets you fight bosses you've already beaten, as often as you like. Press **`**, open the **Encore**
+tab, choose **Rematch boss now**, and the planet reloads with its boss waiting, with Ratchet dropped
+just before the fight where a start spot is known.
+
+## Boss status (0.5.0)
+
+| Planet | Boss | Status | Notes |
+|---|---|---|---|
+| Oozla | Swamp Monster I | **Works** (tested in game) | Built in, starts just before the fight |
+| Oozla | Swamp Monster II | **Works** (tested in game) | Built in. Pick him with *Next boss on this planet*. Starts inside the pipe past the Box Breaker door; the door and his Box Breaker are handled even if you own it |
+| Endako | Endako boss | **Works** (tested in game) | Built in, starts just before the fight |
+| Snivelak | Thug Leader's mech | **Works** (tested in game) | Built in, starts just before the fight |
+| Dobbo | First mech | **Works** (tested in game) | Built in, mostly a quick trip back: the fight is repeatable anyway. No start spot |
+| Yeedil | Protopet | **Works** (tested in game) | Built in. You land at the level start, next to the warp pad that takes you to his arena (the arena only loads through the pad, so Encore can't drop you inside it). After beating him, the end screen's Timewarp reads *Timewarp and fight the Protopet again* |
+| Damosel Orbit | Mothership | Built in, **untested** | Flags read from the game's code; not tried in game yet |
+| Siberius | Thief | **Not working yet** | On a save that's past Siberius she doesn't appear, even with the planet's objects reset. Probably a story flag; *Log story flags and bosses here* helps find it |
+| Maktar, Joba | Arena fights | Not covered | Use the arenas themselves |
+
+Other bosses Encore doesn't know yet can be learned: beat one with Encore running (or choose
+*Learn the boss just beaten*), and the recipe is saved in the `learned` setting. Share that line
+to get it built in.
+
+## Install
+
+Paste this repository's link in OpenRAC's launcher (Mods tab), or take `encore-<version>.zip` from
+the latest release and add it in the launcher. It needs a current OpenRAC (Encore is built against
+mod SDK 1.42).
 
 ## Using it
 
@@ -14,7 +39,7 @@ Everything is in OpenRAC's menu: press **`**, open the **Encore** tab.
   II), picks which one the rematch rows and the rematch start are for. Each boss has his own reset
   and start spot; a notice says which is chosen. Saved recipes for a planet's second boss are
   written `1.2:...`.
-- **Quick rematch (no reload, test)**: the same reset, but the planet is made again in place the
+- **Quick rematch (no reload, test)**: experimental. The same reset, but the planet is made again in place the
   way the game does after Ratchet dies (no flight in, no loading level), then he goes to the
   rematch start. Only while playing, not in a scene or on a ride. He respawns at the last
   checkpoint if no start is set. Experimental: if the game doesn't restart within 5 seconds,
@@ -37,16 +62,6 @@ Challenge mode is unchanged.
 In the launcher's settings, **Rematch** picks planets whose boss comes back every time you land
 there (default: Off).
 
-| Planet | Boss | How it comes back |
-|---|---|---|
-| Oozla | Swamp Monster I and II | **Built in.** Learned in game (proven), each with its own start |
-| Endako | Thug Leader's boss | **Built in.** Learned in game, with a start just before the fight |
-| Snivelak | Thug Leader's mech | **Built in.** Story byte 0x83 (proven) |
-| Damosel Orbit | Mothership | **Built in.** Story bytes 0xA1 and 0x88, read from the fight's end code |
-| Dobbo | First mech | **Built in.** Learned in game (story byte 0x2D) |
-| Yeedil | Protopet | **Built in.** Learned in game; no start: the arena is a zone the warp pad by the landing loads, so a rematch leaves you at the landing |
-| Siberius | Thief | Learned once, automatically |
-
 Learned recipes use the same text as the Luau version's **Learned bosses** setting, so a line
 learned with either version works in both. To ship them to everyone, add the line to
 `kBuiltinRecipes` in `src/encore.cpp`, after a `;`.
@@ -68,9 +83,11 @@ python3 .sdk/openrac-mod-sdk-1.42.0/tools/package_mod.py build/package/encore -o
 
 Or pass `-DOPENRAC_SDK=<OpenRAC>/sdk` to build against an OpenRAC checkout.
 
-There's no CI yet. When you want release builds for every platform, copy the SDK template's
-workflow (`sdk/template/.github/workflows/build.yml` in OpenRAC) to `.github/workflows/` and push a
-`v0.3.0` tag. Players can then install by pasting the repository's link in the launcher.
+The build workflow (`.github/workflows/build.yml`, the SDK template's) builds and tests every push on
+Windows, Linux, macOS and Android, and attests each archive's build provenance. A `v<version>` tag
+publishes the archives and `SHA256SUMS` on that release, so players can install by pasting the
+repository's link in the launcher. Check a download with
+`gh attestation verify encore-<version>.zip --repo glawks/Encore`.
 
 ## Tests
 
@@ -80,9 +97,7 @@ workflow (`sdk/template/.github/workflows/build.yml` in OpenRAC) to `.github/wor
   on a boss's first update only, classes and planets that aren't touched, learning a Yeedil boss
   and rematching him, reloads after a death, and refusing while a level loads.
 
-Neither has run in the real game yet. Two things to check there: that OpenRAC reloads the planet
-you're already on (its `play_travel` code doesn't refuse it), and that the bosses read their group
-bit on their first update, as the decompiled code shows.
+The bosses marked tested in the table were checked by hand in the real game.
 
 ## How it works
 
