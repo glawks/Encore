@@ -45,7 +45,14 @@ struct Recipe {
     bool empty() const { return story.empty() && groups.empty() && counts.empty() && !start.set; }
 };
 
+// Recipes by key: a planet's level and which of its bosses (0 the first). Written "1" for Oozla's
+// first boss, "1.2" for its second.
 using Recipes = std::map<int, Recipe>;
+
+constexpr int kMaxBosses = 4;
+constexpr int key(int level, int boss) { return level | (boss << 8); }
+constexpr int key_level(int k) { return k & 0xFF; }
+constexpr int key_boss(int k) { return k >> 8; }
 
 inline std::string trim(const std::string& s) {
     std::size_t a = 0, b = s.size();
@@ -84,8 +91,16 @@ inline Recipes parse(const std::string& text) {
         char* end = nullptr;
         const std::string level_text = trim(part.substr(0, colon));
         const long level = std::strtol(level_text.c_str(), &end, 10);
-        if (level_text.empty() || *end != '\0' || level < 0 || level >= kLevels) continue;
-        Recipe& recipe = out[static_cast<int>(level)];
+        if (level_text.empty() || level < 0 || level >= kLevels) continue;
+        long boss = 1;
+        if (*end == '.') {
+            const char* b = end + 1;
+            boss = std::strtol(b, &end, 10);
+            if (end == b) continue;
+        }
+        if (*end != '\0' || boss < 1 || boss > kMaxBosses) continue;
+        const int k = key(static_cast<int>(level), static_cast<int>(boss - 1));
+        Recipe& recipe = out[k];
         for (const std::string& entry : split(part.substr(colon + 1), ',')) {
             const char kind = entry[0];
             if (kind == 'p') {
@@ -110,7 +125,7 @@ inline Recipes parse(const std::string& text) {
                 recipe.counts.insert(static_cast<int>(key));
             }
         }
-        if (recipe.empty()) out.erase(static_cast<int>(level));
+        if (recipe.empty()) out.erase(k);
     }
     return out;
 }
@@ -118,7 +133,7 @@ inline Recipes parse(const std::string& text) {
 inline std::string serialize(const Recipes& recipes) {
     std::string out;
     char buf[16];
-    for (const auto& [level, recipe] : recipes) {
+    for (const auto& [k, recipe] : recipes) {
         std::string entries;
         auto add = [&entries](const char* text) {
             if (!entries.empty()) entries += ',';
@@ -144,7 +159,9 @@ inline std::string serialize(const Recipes& recipes) {
         }
         if (entries.empty()) continue;
         if (!out.empty()) out += ';';
-        out += std::to_string(level) + ":" + entries;
+        out += std::to_string(key_level(k));
+        if (key_boss(k) > 0) out += "." + std::to_string(key_boss(k) + 1);
+        out += ":" + entries;
     }
     return out;
 }

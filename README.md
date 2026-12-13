@@ -10,6 +10,10 @@ Everything is in OpenRAC's menu: press **`**, open the **Encore** tab.
 
 - **Rematch boss now** reloads the planet you're on, the same as flying back to it, and the boss is
   there again. It runs when you close the menu.
+- **Next boss on this planet**: on a planet with more than one boss (Oozla: Swamp Monster I and
+  II), picks which one the rematch rows and the rematch start are for. Each boss has his own reset
+  and start spot; a notice says which is chosen. Saved recipes for a planet's second boss are
+  written `1.2:...`.
 - **Quick rematch (no reload, test)**: the same reset, but the planet is made again in place the
   way the game does after Ratchet dies (no flight in, no loading level), then he goes to the
   rematch start. Only while playing, not in a scene or on a ride. He respawns at the last

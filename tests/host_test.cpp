@@ -173,9 +173,9 @@ int main(int argc, char** argv) {
     CHECK(load(&api, reinterpret_cast<openrac_mod*>(handle)) == 0);
     CHECK(hooks.count("rac2.level.load") && hooks.count("rac2.moby.record_death"));
     CHECK(gate != nullptr && boundary.first != nullptr);
-    CHECK(menu_rows.size() == 5 && menu_rows[0] == "Rematch boss now" && menu_rows[1] == "Quick rematch (no reload, test)"
-          && menu_rows[2] == "Set rematch start here" && menu_rows[3] == "Clear rematch start"
-          && menu_rows[4] == "Learn the boss just beaten");
+    CHECK(menu_rows.size() == 6 && menu_rows[0] == "Rematch boss now" && menu_rows[1] == "Next boss on this planet"
+          && menu_rows[2] == "Quick rematch (no reload, test)" && menu_rows[3] == "Set rematch start here"
+          && menu_rows[4] == "Clear rematch start" && menu_rows[5] == "Learn the boss just beaten");
     CHECK(pad.first == nullptr && page_fn == nullptr);  // no keys, pad combos or pause menu
 
     // 1. Rematch off: landing on Snivelak with the boss beaten leaves him beaten.
@@ -391,7 +391,44 @@ int main(int argc, char** argv) {
     tick(400);
     CHECK(places == 0);  // the game put him there itself
 
-    // 14. Not while loading.
+    // 14. Oozla's two bosses. Next boss picks Swamp Monster II: his start, his recipe, his gate only.
+    settings["rematch"] = "off";
+    load_level(4);
+    load_level(1);
+    menu(6);
+    CHECK(notice_text.find("Swamp Monster II") != std::string::npos);
+    hero_at[0] = 50.0f;
+    menu(3);
+    std::printf("  learned = %s\n", settings["learned"].c_str());
+    CHECK(settings["learned"].find("1.2:p50.00/") != std::string::npos);
+    poke<uint8_t>(GROUPS + 1 * 16 + 8, 0x80);  // Swamp Monster I beaten
+    poke<uint8_t>(GROUPS + 1 * 16 + 3, 0x80);  // Swamp Monster II beaten
+    menu(1);
+    ++loads;
+    load_level(1);
+    CHECK(peek<uint8_t>(GROUPS + 1 * 16 + 8) == 0x80);  // the built-in Swamp Monster I recipe not used
+    place(30, 2701, 8, 0x1e4);
+    gate(nullptr, 30, OPENRAC_MOBY_BEFORE);
+    CHECK(peek<uint8_t>(GROUPS + 1 * 16 + 8) == 0x80);  // nor his gate
+    place(31, 2644, 3, 0x1f0);
+    gate(nullptr, 31, OPENRAC_MOBY_BEFORE);
+    CHECK(peek<uint8_t>(GROUPS + 1 * 16 + 3) == 0x00);  // Swamp Monster II back
+    // Both beaten in one visit: each one's flags go to his own recipe.
+    load_level(4);
+    load_level(1);
+    const uint32_t s1 = place(32, 2701, 8, 0x22);
+    poke<uint8_t>(STORY + 0x60, 1);
+    reinterpret_cast<void (*)(uint32_t, int32_t, int32_t)>(hooks.at("rac2.moby.record_death"))(s1, 0, 0);
+    tick(60);
+    const uint32_t s2 = place(33, 2644, 3, 0x24);
+    reinterpret_cast<void (*)(uint32_t, int32_t, int32_t)>(hooks.at("rac2.moby.record_death"))(s2, 0, 0);
+    poke<uint8_t>(STORY + 0x61, 1);  // his own, set as he dies
+    tick(15 * 60 + 1);
+    std::printf("  learned = %s\n", settings["learned"].c_str());
+    CHECK(settings["learned"].find("1:s60=00") != std::string::npos);
+    CHECK(settings["learned"].find("1.2:s61=00") != std::string::npos);
+
+    // 15. Not while loading.
     travelled = -2;
     phase = OPENRAC_PLAY_LOADING;
     menu(1);

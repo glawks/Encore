@@ -53,6 +53,10 @@ int main() {
     // A nibble's bit 3 stays.
     CHECK(clear_count(0x9F, true) == 0x8F && clear_count(0x9F, false) == 0x98);
 
+    // A planet's second boss: its own key, written back the same; a bad boss number is left out.
+    const Recipes two = parse("1:g8=00;1.2:g3=00,p1.00/2.00/3.00/0.000;1.9:g1=00;1.x:g1=00");
+    CHECK(two.size() == 2 && two.at(key(1, 1)).groups.at(3) == 0);
+    CHECK(serialize(two) == "1:g8=00;1.2:g3=00,p1.00/2.00/3.00/0.000");
     // A rematch start: parsed, written back the same, kept by a merge, junk ignored.
     const Recipes ps = parse("1:g8=00,p1.00/-2.50/3.00/0.500;2:p1/2/3/x;3:pnan/1/1/1");
     CHECK(ps.at(1).start.set && ps.at(1).start.y == -2.5f && ps.at(1).start.yaw == 0.5f);

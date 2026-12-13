@@ -82,22 +82,39 @@ constexpr const char* kBuiltinRecipes =
 // set (read in the decompiled code), so clearing that bit brings it back with no recipe.
 struct Boss {
     int level;
+    int number;  // which of the planet's bosses, from 1 (its recipe's key)
     int oclass;
     const char* name;
     bool gate;
 };
 
 constexpr Boss kBosses[] = {
-    {1, 2644, "Swamp Monster II", true},   // L01_003C09C0: reads and marks its group
-    {1, 2701, "Swamp Monster I", true},    // L01_003CC930: reads its group
-    {1, 2702, "Swamp Monster I", false},
-    {3, 3210, "Endako boss", true},        // L03_003F4638 / 003F5590: reads and marks its group
-    {7, 3679, "Siberius boss", false},
-    {16, 3961, "Thug Leader", false},      // story byte 0x83 (built-in recipe)
-    {20, 4509, "Yeedil boss", false},
-    {20, 4576, "Yeedil boss", false},
-    {23, 3967, "Mothership", false},       // story bytes 0xA1, 0x88 (built-in recipe)
+    {1, 1, 2701, "Swamp Monster I", true},    // L01_003CC930: reads its group
+    {1, 1, 2702, "Swamp Monster I", false},
+    {1, 2, 2644, "Swamp Monster II", true},   // L01_003C09C0: reads and marks its group
+    {3, 1, 3210, "Endako boss", true},        // L03_003F4638 / 003F5590: reads and marks its group
+    {7, 1, 3679, "Siberius boss", false},
+    {16, 1, 3961, "Thug Leader", false},      // story byte 0x83 (built-in recipe)
+    {20, 1, 4509, "Yeedil boss", false},
+    {20, 1, 4576, "Yeedil boss", false},
+    {23, 1, 3967, "Mothership", false},       // story bytes 0xA1, 0x88 (built-in recipe)
 };
+
+// How many bosses a planet has (at least 1), and the name of its boss `number`.
+int bosses_on(int level) {
+    int n = 1;
+    for (const Boss& b : kBosses) {
+        if (b.level == level && b.number > n) n = b.number;
+    }
+    return n;
+}
+
+const char* boss_name(int level, int number) {
+    for (const Boss& b : kBosses) {
+        if (b.level == level && b.number == number) return b.name;
+    }
+    return "the boss";
+}
 
 const Boss* boss_of(int level, int oclass) {
     for (const Boss& b : kBosses) {
@@ -137,6 +154,10 @@ struct State {
     int last_level = -1;
     int armed_level = -1;  // the level whose bosses' group bits are cleared at their first update
     int force_level = -1;  // Rematch now: the level to reset at its next load, whatever the setting
+    int force_boss = 0;    // with it: which boss (0 every one)
+    int armed_boss = 0;    // which boss of the armed level the gate brings back (0 every one)
+    int learn_boss = 1;    // whose recipe this visit's learning goes to
+    std::map<int, int> chosen;  // by level: the boss Rematch now brings back (1 when not chosen)
     std::set<gaddr> gated;  // mobys already handled this load
 
     encore::Snapshot arrival;
@@ -150,8 +171,10 @@ struct State {
     bool want_set_start = false;
     bool want_clear_start = false;
     bool want_quick = false;
+    bool want_next_boss = false;
 
     int place_level = -1;          // Rematch now: put the hero at this level's start once it has loaded
+    int place_key = -1;            // the recipe whose start it is
     std::uint32_t place_loads = 0; // play_status().loads when the reload was asked
     long place_tick = 0;           // when it was asked
     int place_settle = 0;          // frames played since the reloaded level came up
@@ -204,10 +227,17 @@ bool rematch_wanted(int level) {
 
 void load_learned() { g.learned = encore::parse(g.mod->setting<std::string>("learned")); }
 
-// The start Rematch now uses on a level: the player's own, else a built-in one.
-const encore::Start* start_of(int level) {
-    if (auto it = g.learned.find(level); it != g.learned.end() && it->second.start.set) return &it->second.start;
-    if (auto it = g.builtin.find(level); it != g.builtin.end() && it->second.start.set) return &it->second.start;
+// The boss Rematch now brings back on a level, and its recipes' key.
+int chosen_boss(int level) {
+    auto it = g.chosen.find(level);
+    return it == g.chosen.end() || it->second < 1 || it->second > bosses_on(level) ? 1 : it->second;
+}
+int chosen_key(int level) { return encore::key(level, chosen_boss(level) - 1); }
+
+// The start Rematch now uses for a boss (a recipe key): the player's own, else a built-in one.
+const encore::Start* start_of(int k) {
+    if (auto it = g.learned.find(k); it != g.learned.end() && it->second.start.set) return &it->second.start;
+    if (auto it = g.builtin.find(k); it != g.builtin.end() && it->second.start.set) return &it->second.start;
     return nullptr;
 }
 
@@ -253,11 +283,19 @@ int apply(int level, const encore::Recipe& recipe) {
     return n;
 }
 
-void reset_level(int level) {
+// Puts back a level's boss `boss` (0 every one of them).
+void reset_level(int level, int boss) {
     int n = 0;
-    if (auto it = g.builtin.find(level); it != g.builtin.end()) n += apply(level, it->second);
-    if (auto it = g.learned.find(level); it != g.learned.end()) n += apply(level, it->second);
-    if (n > 0) log(std::string(level_name(level)) + ": boss reset for a rematch (" + std::to_string(n) + " flags put back)");
+    for (const encore::Recipes* rs : {&g.builtin, &g.learned}) {
+        for (const auto& [k, recipe] : *rs) {
+            if (encore::key_level(k) != level || (boss > 0 && encore::key_boss(k) != boss - 1)) continue;
+            n += apply(level, recipe);
+        }
+    }
+    if (n > 0) {
+        log(std::string(level_name(level)) + ": " + (boss > 0 ? boss_name(level, boss) : "bosses")
+            + " reset for a rematch (" + std::to_string(n) + " flags put back)");
+    }
 }
 
 // ---- Learning --------------------------------------------------------------------------------
@@ -278,17 +316,22 @@ encore::Snapshot snapshot(int level) {
 void learn(const char* reason) {
     if (!g.have_arrival) return;
     const int level = g.arrival.level;
-    const encore::Recipe found = encore::diff(g.arrival, snapshot(level), g.boss_uid);
-    encore::Recipe& recipe = g.learned[level];
+    const encore::Snapshot now = snapshot(level);
+    const encore::Recipe found = encore::diff(g.arrival, now, g.boss_uid);
+    const int k = encore::key(level, g.learn_boss - 1);
+    encore::Recipe& recipe = g.learned[k];
     const int added = encore::merge(recipe, found);
-    if (recipe.empty()) g.learned.erase(level);
+    if (recipe.empty()) g.learned.erase(k);
+    // What comes after belongs to whatever is beaten next (the planet's other boss).
+    g.arrival = now;
     if (added == 0) {
         if (verbose()) log(std::string(level_name(level)) + ": " + reason + ": nothing new to learn");
         return;
     }
     const std::string text = encore::serialize(g.learned);
     if (g.mod->set_setting("learned", text)) {
-        notice(std::string(level_name(level)) + ": boss learned (" + std::to_string(added) + " flags)");
+        notice(std::string(level_name(level)) + ": " + boss_name(level, g.learn_boss) + " learned ("
+               + std::to_string(added) + " flags)");
     } else {
         g.mod->warn(std::string(level_name(level)) + ": learned " + std::to_string(added)
                     + " flags but could not save them (the setting may be too long)");
@@ -301,10 +344,10 @@ void learn(const char* reason) {
 // A level made again in place (as after a death) leaves out every moby killed this visit, whatever
 // the flags say. So for a quick rematch the bosses' mobys are taken off both lists: those of the
 // recipe's groups and its uids. Returns how many.
-int unkill_bosses(int level) {
+int unkill_bosses(int k) {
     std::set<int> groups, uids;
     for (const encore::Recipes* rs : {&g.builtin, &g.learned}) {
-        auto it = rs->find(level);
+        auto it = rs->find(k);
         if (it == rs->end()) continue;
         for (const auto& [group, value] : it->second.groups) groups.insert(group);
         uids.insert(it->second.counts.begin(), it->second.counts.end());
@@ -365,14 +408,16 @@ void rematch_now(bool quick) {
         g.learn_pending = false;
     }
     g.force_level = level;
+    g.force_boss = chosen_boss(level);
     bool placed_by_game = false;
     if (quick) {
-        const int unkilled = unkill_bosses(level);
-        const encore::Start* st = start_of(level);
+        const int unkilled = unkill_bosses(chosen_key(level));
+        const encore::Start* st = start_of(chosen_key(level));
         placed_by_game = st != nullptr && move_checkpoint(*st);
         w8(pos + kHeroFlush, 1);
         g.quick_tick = g.tick;
-        log(std::string(level_name(level)) + ": quick rematch, the level made again in place ("
+        log(std::string(level_name(level)) + ": quick rematch (" + boss_name(level, chosen_boss(level))
+            + "), the level made again in place ("
             + std::to_string(unkilled) + " boss mobys brought back"
             + (placed_by_game ? ", respawn at the rematch start)" : ")"));
     }
@@ -383,9 +428,13 @@ void rematch_now(bool quick) {
                                             : "Rematch: OpenRAC refused to reload the level here");
         return;
     }
-    if (!quick) log(std::string(level_name(level)) + ": rematch now, reloading the level");
-    if (start_of(level) != nullptr && !placed_by_game) {
+    if (!quick) {
+        log(std::string(level_name(level)) + ": rematch now (" + boss_name(level, g.force_boss)
+            + "), reloading the level");
+    }
+    if (start_of(chosen_key(level)) != nullptr && !placed_by_game) {
         g.place_level = level;
+        g.place_key = chosen_key(level);
         g.place_loads = status.loads;
         g.place_tick = g.tick;
         g.place_settle = g.place_still = 0;
@@ -408,24 +457,25 @@ void set_start() {
         notice("Rematch start: Ratchet is not in the level");
         return;
     }
-    encore::Start& st = g.learned[level].start;
+    encore::Start& st = g.learned[chosen_key(level)].start;
     st.set = true;
     st.x = pose.position[0];
     st.y = pose.position[1];
     st.z = pose.position[2];
     st.yaw = pose.rotation[2];
     char line[128];
-    std::snprintf(line, sizeof line, "%s: rematch start set at %.1f, %.1f, %.1f", level_name(level), st.x, st.y, st.z);
+    std::snprintf(line, sizeof line, "%s: %s's rematch start set at %.1f, %.1f, %.1f", level_name(level),
+                  boss_name(level, chosen_boss(level)), st.x, st.y, st.z);
     save_learned(line);
-    notice(std::string(level_name(level)) + ": rematch start set here");
+    notice(std::string(boss_name(level, chosen_boss(level))) + ": rematch start set here");
     if (verbose()) log(line);
 }
 
 void clear_start() {
     const int level = current_level();
-    auto it = g.learned.find(level);
+    auto it = g.learned.find(chosen_key(level));
     if (it == g.learned.end() || !it->second.start.set) {
-        notice("Rematch start: none set on this planet");
+        notice(std::string("Rematch start: none set for ") + boss_name(level, chosen_boss(level)));
         return;
     }
     it->second.start = {};
@@ -465,7 +515,7 @@ void place_after_rematch() {
     if (status.level != level || current_level() != level) return;
     openrac_pose pose;
     if (!g.mod->hero_pose(pose) || pose.level != level) return;
-    const encore::Start* st = start_of(level);
+    const encore::Start* st = start_of(g.place_key);
     if (st == nullptr) {
         g.place_level = -1;
         return;
@@ -503,7 +553,9 @@ void before_level_load(int resume) {
     }
 
     const bool forced = g.force_level == level;
+    const int forced_boss = g.force_boss;
     g.force_level = -1;
+    g.force_boss = 0;
     g.quick_tick = -1;
     // A reload after a death on the same planet is not a new landing: keep the boss as he is.
     const bool fresh = forced || !(resume != 0 && g.last_level == level);
@@ -511,9 +563,11 @@ void before_level_load(int resume) {
     if (!fresh) return;
 
     g.armed_level = -1;
+    g.armed_boss = 0;
     g.gated.clear();
     if (forced || rematch_wanted(level)) {
-        reset_level(level);
+        g.armed_boss = forced ? forced_boss : 0;
+        reset_level(level, g.armed_boss);
         g.armed_level = level;
     }
 
@@ -522,6 +576,7 @@ void before_level_load(int resume) {
     g.boss_uid = -1;
     g.boss_seen_tick = -1;
     g.learn_pending = false;
+    g.learn_boss = chosen_boss(level);
 }
 
 // Just before a moby's first update: a boss of the armed level gets its group's "done" bit cleared.
@@ -538,7 +593,10 @@ int moby_gate(void*, int slot, int phase) {
     const int level = current_level();
     if (level != g.armed_level) return 0;
     const Boss* boss = boss_of(level, mem().read<std::uint16_t>(m + kMobyClass));
-    if (boss == nullptr || !boss->gate || !g.gated.insert(m).second) return 0;
+    if (boss == nullptr || !boss->gate || (g.armed_boss > 0 && boss->number != g.armed_boss)
+        || !g.gated.insert(m).second) {
+        return 0;
+    }
     const std::uint8_t group = r8(m + kMobyGroup);
     if (group == 0xFF) return 0;
     const gaddr a = G(g.disc->groups) + static_cast<gaddr>(level * encore::kGroupsPerLevel + (group & 0x7F));
@@ -552,16 +610,47 @@ int moby_gate(void*, int slot, int phase) {
     return 0;
 }
 
+// Before the game records a death: if it is the planet's other boss, what the first one set is
+// his, so it is learned now, before this one's own flags change.
+void before_record_death(gaddr moby) {
+    if (moby == 0 || !in_ram(moby, kMobySize) || g.boss_seen_tick < 0 || g.learn_pending) return;
+    const Boss* boss = boss_of(current_level(), mem().read<std::uint16_t>(moby + kMobyClass));
+    if (boss == nullptr || boss->number == g.learn_boss) return;
+    if (g.mod->setting<bool>("learn")) {
+        learn("before the next boss");
+        g.learn_pending = true;
+    }
+}
+
 void after_record_death(gaddr moby) {
     if (moby == 0 || !in_ram(moby, kMobySize)) return;
     const int level = current_level();
     const Boss* boss = boss_of(level, mem().read<std::uint16_t>(moby + kMobyClass));
-    if (boss == nullptr || g.boss_seen_tick >= 0) return;
+    if (boss == nullptr) return;
+    if (g.boss_seen_tick >= 0 && boss->number == g.learn_boss) return;  // another of his mobys
     const int uid = mem().read<std::int16_t>(moby + kMobyUid);
     log(std::string(boss->name) + " beaten on " + level_name(level) + " (moby " + std::to_string(uid)
         + ", group " + std::to_string(r8(moby + kMobyGroup)) + ")");
     g.boss_uid = uid >= 0 ? uid : -1;
     g.boss_seen_tick = g.tick;
+    g.learn_pending = false;
+    g.learn_boss = boss->number;
+}
+
+// Chooses the planet's next boss for Rematch now, Quick rematch and the rematch start.
+void next_boss() {
+    const int level = current_level();
+    if (level < 0 || level >= encore::kLevels) return;
+    const int count = bosses_on(level);
+    if (count < 2) {
+        notice(std::string(level_name(level)) + " has one boss: " + boss_name(level, 1));
+        return;
+    }
+    const int next = chosen_boss(level) % count + 1;
+    g.chosen[level] = next;
+    g.learn_boss = next;  // and Learn by hand is for him
+    notice(std::string("Rematch: ") + boss_name(level, next) + " (" + std::to_string(next) + " of "
+           + std::to_string(count) + ")");
 }
 
 void on_frame() {
@@ -575,7 +664,11 @@ void on_frame() {
     const bool want_set_start = g.want_set_start;
     const bool want_clear_start = g.want_clear_start;
     const bool want_quick = g.want_quick;
+    const bool want_next_boss = g.want_next_boss;
     g.want_rematch = g.want_learn = g.want_set_start = g.want_clear_start = g.want_quick = false;
+    g.want_next_boss = false;
+
+    if (want_next_boss) next_boss();
 
     place_after_rematch();
     if (want_set_start) set_start();
@@ -611,7 +704,7 @@ void on_frame() {
 
 // A tab "Encore" in OpenRAC's menu, the mod's only controls (function keys are often taken by
 // other programs). The menu pauses the game, so a press reaches the mod when it closes.
-enum MenuAction : std::uint32_t { kMenuRematch = 1, kMenuLearn = 2, kMenuSetStart = 3, kMenuClearStart = 4, kMenuQuick = 5 };
+enum MenuAction : std::uint32_t { kMenuRematch = 1, kMenuLearn = 2, kMenuSetStart = 3, kMenuClearStart = 4, kMenuQuick = 5, kMenuNextBoss = 6 };
 
 void on_tick_boundary(std::uint32_t) {
     std::uint32_t action;
@@ -621,12 +714,14 @@ void on_tick_boundary(std::uint32_t) {
         if (action == kMenuSetStart) g.want_set_start = true;
         if (action == kMenuClearStart) g.want_clear_start = true;
         if (action == kMenuQuick) g.want_quick = true;
+        if (action == kMenuNextBoss) g.want_next_boss = true;
     }
 }
 
 void add_developer_menu(openrac::Mod& mod) {
     static const openrac_developer_menu_item items[] = {
         {"Rematch boss now", nullptr, kMenuRematch, "Rematch"},
+        {"Next boss on this planet", nullptr, kMenuNextBoss, "Rematch"},
         {"Quick rematch (no reload, test)", nullptr, kMenuQuick, "Rematch"},
         {"Set rematch start here", nullptr, kMenuSetStart, "Rematch"},
         {"Clear rematch start", nullptr, kMenuClearStart, "Rematch"},
@@ -659,6 +754,7 @@ void load(openrac::Mod& mod) {
     });
     mod.hook<openrac::rac2::Moby_RecordDeath>(
         [](auto original, std::uint32_t moby, std::int32_t flags, std::int32_t arg) {
+            before_record_death(moby);
             original(moby, flags, arg);
             after_record_death(moby);
         });
@@ -679,4 +775,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.3.8", load)
+OPENRAC_MOD_CPP("encore", "0.4.0", load)
