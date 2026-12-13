@@ -456,21 +456,22 @@ int main(int argc, char** argv) {
     phase = OPENRAC_PLAY_PLAYING;
     travelled = -2;
     load_level(20);
-    const char* game_text = "\x10Timewarp to before you defeated Qwark.";
-    for (size_t i = 0; i <= std::strlen(game_text); ++i) poke<uint8_t>(kTextAt + i, uint8_t(game_text[i]));
+    const char* game_text = "Congratulations!\x10" "Challenge Mode\n\x11" "Timewarp to before you defeated\nQwark.";
+    auto put_text = [&](const char* t) { for (size_t i = 0; i <= std::strlen(t); ++i) poke<uint8_t>(kTextAt + i, uint8_t(t[i])); };
+    auto get_text = [&]() { std::string r; for (uint32_t a = kTextAt; peek<uint8_t>(a) != 0; ++a) r += char(peek<uint8_t>(a)); return r; };
+    put_text(game_text);
     auto text = reinterpret_cast<int32_t (*)(int32_t)>(hooks.at("rac2.text.by_id"));
-    CHECK(uint32_t(text(0x123)) == kTextAt);  // before the fight: the game's words
+    text(0x123);
+    CHECK(get_text() == game_text);  // before the fight: the game's words
     const uint32_t pp = place(12, 4509, 7, 0x41);
     poke<uint8_t>(STORY + 0x55, 1);
     reinterpret_cast<void (*)(uint32_t, int32_t, int32_t)>(hooks.at("rac2.moby.record_death"))(pp, 0, 0);
-    CHECK(uint32_t(text(0x123)) == kSlotAt);
-    std::string label;
-    for (uint32_t a = kSlotAt; peek<uint8_t>(a) != 0; ++a) label += char(peek<uint8_t>(a));
-    std::printf("  label = %s\n", label.c_str() + 1);
-    CHECK(label == "\x10Timewarp and fight the Protopet again");
+    CHECK(uint32_t(text(0x123)) == kTextAt);
+    std::printf("  label = %s\n", get_text().c_str());
+    CHECK(get_text() == "Congratulations!\x10" "Challenge Mode\n\x11" "Timewarp and fight the Protopet again.");
     load_level(20);  // the timewarp
     CHECK(peek<uint8_t>(STORY + 0x55) == 0 && travelled == -2);
-    CHECK(uint32_t(text(0x123)) == kTextAt);
+    CHECK(get_text() == game_text);  // the game's words back
     reinterpret_cast<void (*)(uint32_t, int32_t, int32_t)>(hooks.at("rac2.moby.record_death"))(pp, 0, 0);
     poke<uint8_t>(STORY + 0x55, 1);
     load_level(0);  // Challenge mode starts a new game elsewhere

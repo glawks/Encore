@@ -195,6 +195,8 @@ struct State {
 
 State g;
 
+void unrelabel();  // the end screen's words back (below)
+
 openrac::Memory mem() { return g.mod->memory(); }
 
 // The PlayStation 2's 32 MB: a game address past it is not memory (a bad pointer read as one).
@@ -567,6 +569,7 @@ void before_level_load(int resume) {
     g.place_loaded = true;
     if (g.timewarp_rematch) {
         g.timewarp_rematch = false;
+        unrelabel();
         if (level == kYeedil && g.force_level < 0) {
             g.chosen[level] = 1;
             g.force_level = level;
@@ -784,34 +787,66 @@ bool swamp_monster_ii_back() {
 // ---- The end screen's Timewarp ---------------------------------------------------------------
 
 constexpr const char* kTimewarpText = "Timewarp";
-constexpr const char* kTimewarpLabel = "Timewarp and fight the Protopet again";
-constexpr int kTextSlot = 0x7F10;  // the port's first slot for a text of a mod's own
-constexpr gaddr kTextSlotSize = 96;
+constexpr const char* kTimewarpLabels[] = {"Timewarp and fight the Protopet again.", "Fight the Protopet again."};
+constexpr gaddr kTextMax = 2048;  // the longest game text looked through
 
-// The Timewarp choice's text, relabelled while the Protopet's rematch waits behind it: the game's
-// own prefix (its button glyph) is kept, then the new words. Any other text is the game's.
+// The game's string changed in place (its own memory: the screen's text can be longer than the
+// port's slots), with what it said, to put back once the rematch is no longer behind the choice.
+struct Relabel {
+    gaddr at = 0;
+    std::string was, now;
+} g_relabel;
+
+std::string read_text(gaddr a) {
+    std::string t;
+    for (gaddr i = 0; i < kTextMax && in_ram(a + i); ++i) {
+        const char c = static_cast<char>(r8(a + i));
+        if (c == 0) break;
+        t += c;
+    }
+    return t;
+}
+
+void write_text(gaddr a, const std::string& t) {
+    for (std::size_t i = 0; i < t.size(); ++i) w8(a + static_cast<gaddr>(i), static_cast<std::uint8_t>(t[i]));
+    w8(a + static_cast<gaddr>(t.size()), 0);
+}
+
+// Puts the end screen's words back, if they are still the ones Encore wrote there.
+void unrelabel() {
+    if (g_relabel.at != 0 && read_text(g_relabel.at) == g_relabel.now) write_text(g_relabel.at, g_relabel.was);
+    g_relabel = Relabel{};
+}
+
+// The Timewarp choice's text, relabelled while the Protopet's rematch waits behind it: the words
+// from "Timewarp" to "Qwark." become the new label, the rest of the screen's text is kept.
 std::int32_t relabel_text(const openrac::Original<std::int32_t(std::int32_t)>& original, std::int32_t id) {
     const std::int32_t text = original(id);
-    if (!g.timewarp_rematch || id == kTextSlot) return text;
+    if (!g.timewarp_rematch) return text;
     const gaddr a = static_cast<gaddr>(text);
-    if (a == 0 || !in_ram(a, kTextSlotSize)) return text;
-    char buf[kTextSlotSize];
-    for (gaddr i = 0; i < kTextSlotSize; ++i) {
-        buf[i] = static_cast<char>(r8(a + i));
-        if (buf[i] == 0) break;
+    if (a == 0 || a == g_relabel.at || !in_ram(a)) return text;
+    const std::string t = read_text(a);
+    const std::size_t from = t.find(kTimewarpText);
+    if (from == std::string::npos) return text;
+    std::size_t to = t.find("Qwark", from);
+    if (to == std::string::npos) {
+        log("Timewarp's text (id " + std::to_string(id) + ") has no Qwark: " + t.substr(from, 80));
+        return text;
     }
-    buf[kTextSlotSize - 1] = 0;
-    const char* at = std::strstr(buf, kTimewarpText);
-    if (at == nullptr || std::strstr(buf, "Qwark") == nullptr) return text;
-    const auto entry = g.mod->hook_entry<openrac::rac2::Text_ById>();
-    const gaddr slot = entry != nullptr ? static_cast<gaddr>(entry(kTextSlot)) : 0;
-    if (slot == 0 || !in_ram(slot, kTextSlotSize)) return text;
-    std::string out(buf, static_cast<std::size_t>(at - buf));
-    out += kTimewarpLabel;
-    if (out.size() >= kTextSlotSize) out.resize(kTextSlotSize - 1);
-    for (std::size_t i = 0; i < out.size(); ++i) w8(slot + static_cast<gaddr>(i), static_cast<std::uint8_t>(out[i]));
-    w8(slot + static_cast<gaddr>(out.size()), 0);
-    return static_cast<std::int32_t>(slot);
+    to += 5;
+    if (to < t.size() && t[to] == '.') ++to;
+    for (const char* label : kTimewarpLabels) {
+        const std::string l = label;
+        if (l.size() > to - from) continue;
+        unrelabel();
+        g_relabel.at = a;
+        g_relabel.was = t;
+        g_relabel.now = t.substr(0, from) + l + t.substr(to);
+        write_text(a, g_relabel.now);
+        log("the end screen's Timewarp now reads: " + l + " (text id " + std::to_string(id) + ")");
+        break;
+    }
+    return text;
 }
 
 // ---- Load ------------------------------------------------------------------------------------
@@ -867,4 +902,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.4.10", load)
+OPENRAC_MOD_CPP("encore", "0.4.11", load)
