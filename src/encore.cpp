@@ -148,8 +148,7 @@ constexpr int kPlaceSettleMax = 6 * 60; // past this, moved even if he never sto
 constexpr int kStillFrames = 10;       // frames standing still that end the landing's walk
 constexpr float kStillSpeed = 0.5f;    // game units a second that count as still
 constexpr long kQuickTicks = 5 * 60;   // how long a quick rematch waits for the level loop
-constexpr int kYeedil = 20;
-constexpr int kHoldFrames = 4 * 60;  // how long Yeedil's start holds him  // the last boss, the Protopet
+constexpr int kYeedil = 20;  // the last boss, the Protopet
 constexpr long kPlaceTicks = 60 * 60;   // how long a rematch start waits for the level and the hero
 
 struct State {
@@ -189,8 +188,6 @@ struct State {
     int place_settle = 0;          // frames played since the reloaded level came up
     int place_still = 0;           // of those, the last frames he stood still
     long quick_tick = -1;          // when Quick rematch asked the level loop to reload
-    int hold_frames = 0;           // Yeedil: frames left holding him at the start while the world comes in
-    encore::Start hold_at;
     bool timewarp_rematch = false; // the Protopet is beaten: the end screen's Timewarp is a rematch
 
     long notice_until = -1;
@@ -518,16 +515,6 @@ bool write_hero(const encore::Start& st) {
 // After Rematch now's reload: once the planet itself is up (not the loading level between, 98)
 // and Ratchet is in it, he goes to its start. OpenRAC holds a place asked in a scene until the
 // player is in control; a refused one is asked again each frame for a while.
-void hold_at_start() {
-    if (g.hold_frames <= 0) return;
-    if (current_level() != kYeedil || g.mod->play_status().phase == OPENRAC_PLAY_LOADING) {
-        g.hold_frames = 0;
-        return;
-    }
-    write_hero(g.hold_at);
-    if (--g.hold_frames == 0) log("Yeedil: let go at the rematch start");
-}
-
 void place_after_rematch() {
     if (g.place_level < 0) return;
     const int level = g.place_level;
@@ -566,12 +553,6 @@ void place_after_rematch() {
         || write_hero(*st)) {
         log(std::string(level_name(level)) + ": Ratchet put at the rematch start");
         g.place_level = -1;
-        // Yeedil's far parts appear only as he nears them (as with noclip): held in the air at
-        // the start a few seconds, so the floor is there before he drops onto it (a test).
-        if (level == kYeedil) {
-            g.hold_frames = kHoldFrames;
-            g.hold_at = *st;
-        }
     }
 }
 
@@ -726,7 +707,6 @@ void on_frame() {
     if (want_next_boss) next_boss();
 
     place_after_rematch();
-    hold_at_start();
     if (want_set_start) set_start();
     if (want_clear_start) clear_start();
 
@@ -922,4 +902,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.4.12", load)
+OPENRAC_MOD_CPP("encore", "0.4.13", load)
