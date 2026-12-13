@@ -48,6 +48,7 @@ static std::vector<std::string> menu_rows;
 static std::pair<openrac_tick_boundary_fn, void*> boundary{};
 static uint32_t loads = 1;
 static float hero_at[4] = {12.5f, -40.25f, 7.0f, 1.5f};  // where hero_pose says the hero stands
+static float hero_speed = 0;  // his velocity's x, as hero_pose says
 static float placed[4] = {0, 0, 0, 0};
 static uint32_t placed_flags = 0;
 static int places = 0, place_refusals = 0;
@@ -156,6 +157,7 @@ int main(int argc, char** argv) {
         p->position[0] = hero_at[0]; p->position[1] = hero_at[1]; p->position[2] = hero_at[2];
         p->rotation[2] = hero_at[3];
         p->level = peek<int32_t>(MAP);
+        p->velocity[0] = hero_speed;
         return OPENRAC_HOOK_OK;
     };
     api.hero_place = [](openrac_mod*, const float pos[3], float yaw, uint32_t flags) {
@@ -287,9 +289,13 @@ int main(int argc, char** argv) {
     CHECK(places == 0);  // still loading
     phase = OPENRAC_PLAY_PLAYING;
     place_refusals = 0;
-    tick(29);
-    CHECK(places == 0);  // the landing settles first
-    tick(3);
+    hero_speed = 200.0f;  // the landing walks him out
+    tick(60);
+    CHECK(places == 0);  // not while he walks
+    hero_speed = 0.0f;
+    tick(9);
+    CHECK(places == 0);
+    tick(2);
     CHECK(places == 1 && placed[0] == 12.5f && placed[1] == -40.25f && placed[2] == 7.0f && placed[3] == 1.5f);
     CHECK(placed_flags == (OPENRAC_PLACE_INVULNERABLE | OPENRAC_PLACE_GROUND));
     tick(5);

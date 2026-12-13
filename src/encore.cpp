@@ -106,6 +106,9 @@ const char* level_name(int level) {
 constexpr long kLearnDelay = 15 * 60;   // ticks after a boss's death before learning
 constexpr long kNoticeTicks = 4 * 60;   // how long a notice stays up
 constexpr int kPlaceSettle = 30;      // frames of play after the reload before the hero is moved
+constexpr int kPlaceSettleMax = 6 * 60; // past this, moved even if he never stood still
+constexpr int kStillFrames = 10;       // frames standing still that end the landing's walk
+constexpr float kStillSpeed = 0.5f;    // game units a second that count as still
 constexpr long kPlaceTicks = 60 * 60;   // how long a rematch start waits for the level and the hero
 
 struct State {
@@ -135,6 +138,7 @@ struct State {
     std::uint32_t place_loads = 0; // play_status().loads when the reload was asked
     long place_tick = 0;           // when it was asked
     int place_settle = 0;          // frames played since the reloaded level came up
+    int place_still = 0;           // of those, the last frames he stood still
 
     long notice_until = -1;
 };
@@ -304,7 +308,7 @@ void rematch_now() {
         g.place_level = level;
         g.place_loads = status.loads;
         g.place_tick = g.tick;
-        g.place_settle = 0;
+        g.place_settle = g.place_still = 0;
     }
 }
 
@@ -388,10 +392,16 @@ void place_after_rematch() {
     }
     // Give the landing a moment to finish putting him at the planet's own spot.
     if (status.phase != OPENRAC_PLAY_PLAYING) {
-        g.place_settle = 0;
+        g.place_settle = g.place_still = 0;
         return;
     }
+    // The landing walks him out a few steps on his own; moved during that, he would walk on from
+    // the start. So wait until he has stood still a moment (or, held moving, give up waiting).
+    const float speed2 = pose.velocity[0] * pose.velocity[0] + pose.velocity[1] * pose.velocity[1]
+                         + pose.velocity[2] * pose.velocity[2];
+    g.place_still = speed2 < kStillSpeed * kStillSpeed ? g.place_still + 1 : 0;
     if (++g.place_settle < kPlaceSettle) return;
+    if (g.place_still < kStillFrames && g.place_settle < kPlaceSettleMax) return;
     const float position[3] = {st->x, st->y, st->z};
     // OpenRAC's own place where the port has it (Ratchet & Clank 1 today), else his position
     // written as a teleport does, which his next update carries to his body and the camera.
@@ -577,4 +587,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.3.4", load)
+OPENRAC_MOD_CPP("encore", "0.3.5", load)
