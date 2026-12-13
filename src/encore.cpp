@@ -74,7 +74,7 @@ constexpr gaddr kCheckpointRot = 0x20;  // g_hero_state + 0x22C1: the level loop
 // just before the fight. Mothership from the decompilation.
 constexpr const char* kBuiltinRecipes =
     "1:g8=00,gc=3f,ne4,ne5,p297.57/519.53/109.00/2.742;"
-    "1.2:s9e=00,g0=00,g3=00,n1,n5c,p430.30/615.05/61.99/0.339;"
+    "1.2:s9e=00,g0=00,g3=00,n1,n5c,p401.90/635.30/127.40/0.339;"
     "16:s83=00,s99=04,n86,n9b,n9c,n9d,n9e,n9f,na0,na1,na2,na3,na4,p633.40/521.31/100.00/-2.923;"
     "23:s88=00,sa1=00";
 
@@ -801,4 +801,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.4.1", load)
+OPENRAC_MOD_CPP("encore", "0.4.2", load)
