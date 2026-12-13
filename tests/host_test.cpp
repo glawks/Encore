@@ -173,8 +173,9 @@ int main(int argc, char** argv) {
     CHECK(load(&api, reinterpret_cast<openrac_mod*>(handle)) == 0);
     CHECK(hooks.count("rac2.level.load") && hooks.count("rac2.moby.record_death"));
     CHECK(gate != nullptr && boundary.first != nullptr);
-    CHECK(menu_rows.size() == 4 && menu_rows[0] == "Rematch boss now" && menu_rows[1] == "Set rematch start here"
-          && menu_rows[2] == "Clear rematch start" && menu_rows[3] == "Learn the boss just beaten");
+    CHECK(menu_rows.size() == 5 && menu_rows[0] == "Rematch boss now" && menu_rows[1] == "Quick rematch (no reload, test)"
+          && menu_rows[2] == "Set rematch start here" && menu_rows[3] == "Clear rematch start"
+          && menu_rows[4] == "Learn the boss just beaten");
     CHECK(pad.first == nullptr && page_fn == nullptr);  // no keys, pad combos or pause menu
 
     // 1. Rematch off: landing on Snivelak with the boss beaten leaves him beaten.
@@ -339,7 +340,36 @@ int main(int argc, char** argv) {
     load_level(1);
     CHECK(peek<uint8_t>(COUNTS + 1 * 0x400 + 0xe8) == 0 && peek<uint8_t>(GROUPS + 1 * 16 + 8) == 0);
 
-    // 12. Not while loading.
+    // 12. Quick rematch on Snivelak: no travel; the hero's flush byte asks the level loop to make
+    // the level again in place, and that load (a resume) resets the boss.
+    constexpr uint32_t FLUSH = 0x189E20 + 0x22C1;
+    load_level(16);
+    poke<uint8_t>(STORY + 0x83, 2);
+    travelled = -2;
+    menu(5);
+    CHECK(travelled == -2 && peek<uint8_t>(FLUSH) == 1);
+    poke<uint8_t>(FLUSH, 0);
+    ++loads;
+    load_level(16, 1);
+    CHECK(peek<uint8_t>(STORY + 0x83) == 0);
+    // A plain death after it keeps the boss as he is.
+    poke<uint8_t>(STORY + 0x83, 2);
+    load_level(16, 1);
+    CHECK(peek<uint8_t>(STORY + 0x83) == 2);
+    // One the game never carries out is dropped, so a later death does not reset him.
+    menu(5);
+    poke<uint8_t>(FLUSH, 0);
+    tick(5 * 60 + 2);
+    CHECK(notice_text.find("did not restart") != std::string::npos);
+    load_level(16, 1);
+    CHECK(peek<uint8_t>(STORY + 0x83) == 2);
+    // Not in a scene.
+    phase = OPENRAC_PLAY_SCENE;
+    menu(5);
+    CHECK(peek<uint8_t>(FLUSH) == 0);
+    phase = OPENRAC_PLAY_PLAYING;
+
+    // 13. Not while loading.
     travelled = -2;
     phase = OPENRAC_PLAY_LOADING;
     menu(1);

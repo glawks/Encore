@@ -10,6 +10,11 @@ Everything is in OpenRAC's menu: press **`**, open the **Encore** tab.
 
 - **Rematch boss now** reloads the planet you're on, the same as flying back to it, and the boss is
   there again. It runs when you close the menu.
+- **Quick rematch (no reload, test)**: the same reset, but the planet is made again in place the
+  way the game does after Ratchet dies (no flight in, no loading level), then he goes to the
+  rematch start. Only while playing, not in a scene or on a ride. He respawns at the last
+  checkpoint if no start is set. Experimental: if the game doesn't restart within 5 seconds,
+  Encore drops it and says so.
 - **Set rematch start here**: stand just outside a boss's arena, on solid ground, and choose it.
   From then on, Rematch boss now on that planet puts Ratchet on that spot once the planet has
   reloaded and the landing has settled (about half a second). Going Commando's OpenRAC has no

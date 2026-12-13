@@ -55,6 +55,7 @@ constexpr gaddr kMobyClass = 0xAA;  // u16
 constexpr gaddr kHeroRot = 0x10;
 constexpr gaddr kHeroVelocity = 0xE0;
 constexpr gaddr kHeroVehicle = 0x2234;
+constexpr gaddr kHeroFlush = 0x2241;  // g_hero_state + 0x22C1: the level loop reloads in place
 
 // Built in. Snivelak: proven by OpenRAC's save editor (story byte 0x83, 2 = beaten). Damosel Orbit:
 // the Mothership's end (mothership_destroy_parts, L23_00416388) sets story bytes 0xA1 and 0x88.
@@ -109,6 +110,7 @@ constexpr int kPlaceSettle = 30;      // frames of play after the reload before 
 constexpr int kPlaceSettleMax = 6 * 60; // past this, moved even if he never stood still
 constexpr int kStillFrames = 10;       // frames standing still that end the landing's walk
 constexpr float kStillSpeed = 0.5f;    // game units a second that count as still
+constexpr long kQuickTicks = 5 * 60;   // how long a quick rematch waits for the level loop
 constexpr long kPlaceTicks = 60 * 60;   // how long a rematch start waits for the level and the hero
 
 struct State {
@@ -133,12 +135,14 @@ struct State {
     bool want_rematch = false;
     bool want_set_start = false;
     bool want_clear_start = false;
+    bool want_quick = false;
 
     int place_level = -1;          // Rematch now: put the hero at this level's start once it has loaded
     std::uint32_t place_loads = 0; // play_status().loads when the reload was asked
     long place_tick = 0;           // when it was asked
     int place_settle = 0;          // frames played since the reloaded level came up
     int place_still = 0;           // of those, the last frames he stood still
+    long quick_tick = -1;          // when Quick rematch asked the level loop to reload
 
     long notice_until = -1;
 };
@@ -280,15 +284,26 @@ void learn(const char* reason) {
 
 // ---- Rematch now -----------------------------------------------------------------------------
 
-void rematch_now() {
+// Rematch now. `quick`: no travel, the level made again in place as after a death (the level loop
+// reloads when the hero's flush byte is set: hero_record_play_counters' last step, without its
+// death counts or fade), so no landing and no in-between level.
+void rematch_now(bool quick) {
     const openrac_play_status status = g.mod->play_status();
-    if (status.phase != OPENRAC_PLAY_PLAYING && status.phase != OPENRAC_PLAY_MENU
-        && status.phase != OPENRAC_PLAY_SCENE) {
-        notice("Rematch: not while the level is loading");
+    if (quick ? status.phase != OPENRAC_PLAY_PLAYING
+              : status.phase != OPENRAC_PLAY_PLAYING && status.phase != OPENRAC_PLAY_MENU
+                    && status.phase != OPENRAC_PLAY_SCENE) {
+        notice(quick ? "Quick rematch: only while playing (not in a scene or loading)"
+                     : "Rematch: not while the level is loading");
         return;
     }
     const int level = current_level();
     if (level < 0 || level >= encore::kLevels) return;
+    const gaddr pos = G(g.disc->hero);
+    if (quick && (!in_ram(pos - 0x80, 0x80 + kHeroFlush + 1) || r8(pos + kHeroVehicle) != 0
+                  || r8(pos + kHeroFlush) != 0)) {
+        notice("Quick rematch: not now (on a ride, or the level is already restarting)");
+        return;
+    }
     // Take what this visit set before leaving, as the load would; a boss beaten moments ago
     // (before the learning delay) too, or his kill counter would keep him away.
     if ((g.learn_pending || g.boss_seen_tick >= 0) && g.mod->setting<bool>("learn")) {
@@ -296,14 +311,19 @@ void rematch_now() {
         g.learn_pending = false;
     }
     g.force_level = level;
-    const int result = g.mod->play_travel(level);
+    if (quick) {
+        w8(pos + kHeroFlush, 1);
+        g.quick_tick = g.tick;
+        log(std::string(level_name(level)) + ": quick rematch, the level made again in place");
+    }
+    const int result = quick ? OPENRAC_HOOK_OK : g.mod->play_travel(level);
     if (result != OPENRAC_HOOK_OK) {
         g.force_level = -1;
         notice(result == OPENRAC_HOOK_TAKEN ? "Rematch: a level change is already on its way"
                                             : "Rematch: OpenRAC refused to reload the level here");
         return;
     }
-    log(std::string(level_name(level)) + ": rematch now, reloading the level");
+    if (!quick) log(std::string(level_name(level)) + ": rematch now, reloading the level");
     if (start_of(level) != nullptr) {
         g.place_level = level;
         g.place_loads = status.loads;
@@ -424,6 +444,7 @@ void before_level_load(int resume) {
 
     const bool forced = g.force_level == level;
     g.force_level = -1;
+    g.quick_tick = -1;
     // A reload after a death on the same planet is not a new landing: keep the boss as he is.
     const bool fresh = forced || !(resume != 0 && g.last_level == level);
     g.last_level = level;
@@ -493,7 +514,8 @@ void on_frame() {
     const bool want_learn = g.want_learn;
     const bool want_set_start = g.want_set_start;
     const bool want_clear_start = g.want_clear_start;
-    g.want_rematch = g.want_learn = g.want_set_start = g.want_clear_start = false;
+    const bool want_quick = g.want_quick;
+    g.want_rematch = g.want_learn = g.want_set_start = g.want_clear_start = g.want_quick = false;
 
     place_after_rematch();
     if (want_set_start) set_start();
@@ -508,7 +530,15 @@ void on_frame() {
             g.learn_pending = true;
         }
     }
-    if (want_rematch) rematch_now();
+    if (want_rematch) rematch_now(false);
+    if (want_quick) rematch_now(true);
+    // A quick rematch the game never carried out leaves no reset waiting for a later death.
+    if (g.quick_tick >= 0 && g.tick - g.quick_tick > kQuickTicks) {
+        g.quick_tick = -1;
+        g.force_level = -1;
+        g.place_level = -1;
+        notice("Quick rematch: the game did not restart the level; try Rematch boss now");
+    }
 
     if (g.boss_seen_tick >= 0 && !g.learn_pending && g.tick - g.boss_seen_tick >= kLearnDelay
         && g.mod->setting<bool>("learn")) {
@@ -521,7 +551,7 @@ void on_frame() {
 
 // A tab "Encore" in OpenRAC's menu, the mod's only controls (function keys are often taken by
 // other programs). The menu pauses the game, so a press reaches the mod when it closes.
-enum MenuAction : std::uint32_t { kMenuRematch = 1, kMenuLearn = 2, kMenuSetStart = 3, kMenuClearStart = 4 };
+enum MenuAction : std::uint32_t { kMenuRematch = 1, kMenuLearn = 2, kMenuSetStart = 3, kMenuClearStart = 4, kMenuQuick = 5 };
 
 void on_tick_boundary(std::uint32_t) {
     std::uint32_t action;
@@ -530,12 +560,14 @@ void on_tick_boundary(std::uint32_t) {
         if (action == kMenuLearn) g.want_learn = true;
         if (action == kMenuSetStart) g.want_set_start = true;
         if (action == kMenuClearStart) g.want_clear_start = true;
+        if (action == kMenuQuick) g.want_quick = true;
     }
 }
 
 void add_developer_menu(openrac::Mod& mod) {
     static const openrac_developer_menu_item items[] = {
         {"Rematch boss now", nullptr, kMenuRematch, "Rematch"},
+        {"Quick rematch (no reload, test)", nullptr, kMenuQuick, "Rematch"},
         {"Set rematch start here", nullptr, kMenuSetStart, "Rematch"},
         {"Clear rematch start", nullptr, kMenuClearStart, "Rematch"},
         {"Learn the boss just beaten", nullptr, kMenuLearn, "Learning"},
@@ -587,4 +619,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.3.5", load)
+OPENRAC_MOD_CPP("encore", "0.3.6", load)
