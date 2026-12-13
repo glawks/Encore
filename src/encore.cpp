@@ -73,8 +73,8 @@ constexpr gaddr kCheckpointRot = 0x20;  // g_hero_state + 0x22C1: the level loop
 // Learned in the game (tom, 0.3.7 and 0.4.0): Oozla's Swamp Monsters I and II and Snivelak, each with a rematch start
 // just before the fight. Mothership from the decompilation.
 constexpr const char* kBuiltinRecipes =
-    "1:g8=00,gc=3f,ne4,ne5,p297.57/519.53/109.00/2.742;"
-    "1.2:s9e=00,g0=00,g3=00,n1,n5c,p401.90/635.30/127.40/0.339;"
+    "1:s7b=00,s9e=01,sa8=00,g8=00,ga=00,gc=3f,ne4,ne5,nfd,p297.57/519.53/109.00/2.742;"
+    "1.2:s9e=00,g0=00,g3=00,n1,n5c,n22c,n22d,n22e,n22f,n230,p406.34/635.15/128.30/0.020;"
     "16:s83=00,s99=04,n86,n9b,n9c,n9d,n9e,n9f,na0,na1,na2,na3,na4,p633.40/521.31/100.00/-2.923;"
     "23:s88=00,sa1=00";
 
@@ -801,4 +801,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.4.2", load)
+OPENRAC_MOD_CPP("encore", "0.4.3", load)
