@@ -58,6 +58,9 @@ template <class T> static T peek(uint32_t a) { T v; std::memcpy(&v, &memory[a], 
 
 static int32_t level_load_original(int32_t, int32_t) { return 1; }
 static void record_death_original(uint32_t, int32_t, int32_t) {}
+// The Box Breaker pickup: it removes itself while item 50 is owned.
+static bool pickup_removed = false;
+static void pickup_original(uint32_t) { pickup_removed = memory[0x1A7AF8 + 50] != 0; }
 
 static void load_level(int level, int resume = 0) {
     poke<int32_t>(MAP, level);
@@ -123,8 +126,10 @@ int main(int argc, char** argv) {
     api.on_settings = [](openrac_mod*, openrac_frame_fn, void*) { return OPENRAC_HOOK_OK; };
     api.hook = [](openrac_mod*, const char* name, const char*, void* repl, void** original) {
         hooks[name] = repl;
-        *original = std::string(name) == "rac2.level.load" ? reinterpret_cast<void*>(&level_load_original)
-                                                           : reinterpret_cast<void*>(&record_death_original);
+        const std::string n = name;
+        *original = n == "rac2.level.load"                       ? reinterpret_cast<void*>(&level_load_original)
+                    : n == "rac2.moby.box_breaker_pickup.update" ? reinterpret_cast<void*>(&pickup_original)
+                                                                 : reinterpret_cast<void*>(&record_death_original);
         return OPENRAC_HOOK_OK;
     };
     api.on_frame = [](openrac_mod*, openrac_frame_fn fn, void* u) { frames.push_back({fn, u}); return 0; };
@@ -428,7 +433,20 @@ int main(int argc, char** argv) {
     CHECK(settings["learned"].find("1:s60=00") != std::string::npos);
     CHECK(settings["learned"].find("1.2:s61=00") != std::string::npos);
 
-    // 15. Not while loading.
+    // 15. The Box Breaker owned: in a Swamp Monster II rematch his pickup stays; otherwise it goes.
+    auto pickup = reinterpret_cast<void (*)(uint32_t)>(hooks.at("rac2.moby.box_breaker_pickup.update"));
+    poke<uint8_t>(0x1A7AF8 + 50, 1);
+    load_level(4);
+    load_level(1);  // a plain landing
+    pickup(0x900000);
+    CHECK(pickup_removed);
+    menu(1);  // Swamp Monster II is still the chosen boss
+    ++loads;
+    load_level(1);
+    pickup(0x900000);
+    CHECK(!pickup_removed && peek<uint8_t>(0x1A7AF8 + 50) == 1);
+
+    // 16. Not while loading.
     travelled = -2;
     phase = OPENRAC_PLAY_LOADING;
     menu(1);

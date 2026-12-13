@@ -38,12 +38,13 @@ struct Disc {
     gaddr hero;    // g_heroPos: the hero's position (3 floats); his struct starts 0x80 before it
     gaddr killed;      // g_bolt_collection_table: +0x464, a byte per moby uid, its group + 2 once killed
     gaddr checkpoint;  // g_bolt_collection_checkpoint: the same at the last checkpoint, and where he respawns
+    gaddr owned;       // g_item_owned_flags: a byte by item number
 };
 
 constexpr Disc kDiscs[] = {
-    {"ntsc", 0x001395B8u, 0x001A79F0u, 0x0019B2E8u, 0x0019B4A8u, 0x001B1B5Cu, 0x00189EA0u, 0x00210D40u, 0x002119B0u},
-    {"pal", 0x00139638u, 0x001A7A78u, 0x0019B368u, 0x0019B528u, 0x001B1B5Cu, 0x00189F20u, 0x00210DC0u, 0x00211A30u},
-    {"ntsc2", 0x001395B8u, 0x001A79F8u, 0x0019B2E8u, 0x0019B4A8u, 0x001B1ADCu, 0x00189EA0u, 0x00210D40u, 0x002119B0u},
+    {"ntsc", 0x001395B8u, 0x001A79F0u, 0x0019B2E8u, 0x0019B4A8u, 0x001B1B5Cu, 0x00189EA0u, 0x00210D40u, 0x002119B0u, 0x001A7AF8u},
+    {"pal", 0x00139638u, 0x001A7A78u, 0x0019B368u, 0x0019B528u, 0x001B1B5Cu, 0x00189F20u, 0x00210DC0u, 0x00211A30u, 0x001A7B80u},
+    {"ntsc2", 0x001395B8u, 0x001A79F8u, 0x0019B2E8u, 0x0019B4A8u, 0x001B1ADCu, 0x00189EA0u, 0x00210D40u, 0x002119B0u, 0x001A7B00u},
 };
 
 constexpr gaddr kMobySize = 0x100;
@@ -69,10 +70,11 @@ constexpr gaddr kCheckpointRot = 0x20;  // g_hero_state + 0x22C1: the level loop
 // Built in. Snivelak: proven by OpenRAC's save editor (story byte 0x83, 2 = beaten). Damosel Orbit:
 // the Mothership's end (mothership_destroy_parts, L23_00416388) sets story bytes 0xA1 and 0x88.
 // To ship more bosses, add a player's "Learned bosses" text here, after a ';'.
-// Learned in the game (tom, 0.3.7): Oozla's Swamp Monster I and Snivelak, each with a rematch start
+// Learned in the game (tom, 0.3.7 and 0.4.0): Oozla's Swamp Monsters I and II and Snivelak, each with a rematch start
 // just before the fight. Mothership from the decompilation.
 constexpr const char* kBuiltinRecipes =
     "1:g8=00,gc=3f,ne4,ne5,p297.57/519.53/109.00/2.742;"
+    "1.2:s9e=00,g0=00,g3=00,n1,n5c,p430.30/615.05/61.99/0.339;"
     "16:s83=00,s99=04,n86,n9b,n9c,n9d,n9e,n9f,na0,na1,na2,na3,na4,p633.40/521.31/100.00/-2.923;"
     "23:s88=00,sa1=00";
 
@@ -733,6 +735,21 @@ void add_developer_menu(openrac::Mod& mod) {
     mod.on_tick_boundary(&on_tick_boundary);
 }
 
+// ---- Swamp Monster II and the Box Breaker ----------------------------------------------------
+
+// Swamp Monster II holds the Box Breaker pickup (class 4688) through his fight, and once it is gone
+// he ends as beaten (L01_003C09C0). The pickup removes itself while the Box Breaker (item 50) is
+// owned, so in a rematch he broke at once. While he is back for one, the pickup's update sees the
+// item as not owned; what it gives stays given.
+constexpr int kBoxBreaker = 50;
+constexpr int kOozla = 1;
+constexpr int kSwampMonsterII = 2;
+
+bool swamp_monster_ii_back() {
+    return g.armed_level == kOozla && current_level() == kOozla
+           && (g.armed_boss == 0 || g.armed_boss == kSwampMonsterII);
+}
+
 // ---- Load ------------------------------------------------------------------------------------
 
 void load(openrac::Mod& mod) {
@@ -759,6 +776,15 @@ void load(openrac::Mod& mod) {
             after_record_death(moby);
         });
 
+    mod.hook<openrac::rac2::Moby_BoxBreakerPickup_Update>([](auto original, std::uint32_t moby) {
+        const gaddr item = G(g.disc->owned) + kBoxBreaker;
+        if (!swamp_monster_ii_back() || !in_ram(item)) return original(moby);
+        const std::uint8_t had = r8(item);
+        w8(item, 0);
+        original(moby);
+        if (had != 0) w8(item, had);
+    });
+
     try {
         mod.on_moby_update(&moby_gate);
     } catch (const openrac::Error& e) {
@@ -775,4 +801,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.4.0", load)
+OPENRAC_MOD_CPP("encore", "0.4.1", load)
