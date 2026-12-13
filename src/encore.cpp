@@ -127,8 +127,19 @@ State g;
 
 openrac::Memory mem() { return g.mod->memory(); }
 
-std::uint8_t r8(gaddr a) { return mem().read<std::uint8_t>(a); }
-void w8(gaddr a, std::uint8_t v) { mem().write<std::uint8_t>(a, v); }
+// The PlayStation 2's 32 MB: a game address past it is not memory (a bad pointer read as one).
+constexpr gaddr kRamSize = 0x02000000u;
+
+bool in_ram(gaddr a, gaddr size = 1) { return a < kRamSize && size <= kRamSize - a; }
+
+// Where one of the executable's globals is now. The port moves them (OPENRAC_DATA), so a global's
+// address from the decompilation must be asked for each time, never used as it is.
+gaddr G(gaddr symbol) { return g.mod->relocate(symbol); }
+
+std::uint8_t r8(gaddr a) { return in_ram(a) ? mem().read<std::uint8_t>(a) : 0; }
+void w8(gaddr a, std::uint8_t v) {
+    if (in_ram(a)) mem().write<std::uint8_t>(a, v);
+}
 
 bool verbose() { return g.mod->setting<bool>("verbose"); }
 
@@ -141,7 +152,10 @@ void notice(const std::string& text) {
     }
 }
 
-int current_level() { return mem().read<std::int32_t>(g.disc->map); }
+int current_level() {
+    const gaddr a = G(g.disc->map);
+    return in_ram(a, 4) ? mem().read<std::int32_t>(a) : -1;
+}
 
 bool rematch_wanted(int level) {
     const std::string choice = g.mod->setting<std::string>("rematch");
@@ -158,7 +172,7 @@ int apply(int level, const encore::Recipe& recipe) {
     int n = 0;
     char line[96];
     for (const auto& [off, value] : recipe.story) {
-        const gaddr a = g.disc->story + static_cast<gaddr>(off);
+        const gaddr a = G(g.disc->story) + static_cast<gaddr>(off);
         const std::uint8_t was = r8(a);
         if (was == value) continue;
         w8(a, value);
@@ -169,7 +183,7 @@ int apply(int level, const encore::Recipe& recipe) {
         }
     }
     for (const auto& [group, value] : recipe.groups) {
-        const gaddr a = g.disc->groups + static_cast<gaddr>(level * encore::kGroupsPerLevel + group);
+        const gaddr a = G(g.disc->groups) + static_cast<gaddr>(level * encore::kGroupsPerLevel + group);
         const std::uint8_t was = r8(a);
         if (was == value) continue;
         w8(a, value);
@@ -180,7 +194,7 @@ int apply(int level, const encore::Recipe& recipe) {
         }
     }
     for (const int uid : recipe.counts) {
-        const gaddr a = g.disc->counts + static_cast<gaddr>(level * encore::kCountsPerLevel + (uid >> 1));
+        const gaddr a = G(g.disc->counts) + static_cast<gaddr>(level * encore::kCountsPerLevel + (uid >> 1));
         const std::uint8_t was = r8(a);
         const std::uint8_t now = encore::clear_count(was, (uid & 1) != 0);
         if (was == now) continue;
@@ -207,9 +221,12 @@ encore::Snapshot snapshot(int level) {
     encore::Snapshot s;
     s.level = level;
     const auto& m = mem();
-    std::memcpy(s.story, m.pointer(g.disc->story), encore::kStorySize);
-    std::memcpy(s.groups, m.pointer(g.disc->groups + static_cast<gaddr>(level * encore::kGroupsPerLevel)), encore::kGroupsPerLevel);
-    std::memcpy(s.counts, m.pointer(g.disc->counts + static_cast<gaddr>(level * encore::kCountsPerLevel)), encore::kCountsPerLevel);
+    const gaddr story = G(g.disc->story);
+    const gaddr groups = G(g.disc->groups) + static_cast<gaddr>(level * encore::kGroupsPerLevel);
+    const gaddr counts = G(g.disc->counts) + static_cast<gaddr>(level * encore::kCountsPerLevel);
+    if (in_ram(story, encore::kStorySize)) std::memcpy(s.story, m.pointer(story), encore::kStorySize);
+    if (in_ram(groups, encore::kGroupsPerLevel)) std::memcpy(s.groups, m.pointer(groups), encore::kGroupsPerLevel);
+    if (in_ram(counts, encore::kCountsPerLevel)) std::memcpy(s.counts, m.pointer(counts), encore::kCountsPerLevel);
     return s;
 }
 
@@ -293,17 +310,21 @@ void before_level_load(int resume) {
 // Just before a moby's first update: a boss of the armed level gets its group's "done" bit cleared.
 int moby_gate(void*, int slot, int phase) {
     if (phase != OPENRAC_MOBY_BEFORE || g.armed_level < 0 || slot < 0) return 0;
-    const gaddr base = mem().read<std::uint32_t>(g.disc->mobys);
-    const gaddr end = mem().read<std::uint32_t>(g.disc->mobys + 8);
+    const gaddr table = G(g.disc->mobys);
+    if (!in_ram(table, 12)) return 0;
+    const gaddr base = mem().read<std::uint32_t>(table);
+    const gaddr end = mem().read<std::uint32_t>(table + 8);
+    // A table that is not one (mid-load, or another build's layout) is left alone.
+    if (base == 0 || end <= base || !in_ram(base, end - base) || (end - base) % kMobySize != 0) return 0;
     const gaddr m = base + static_cast<gaddr>(slot) * kMobySize;
-    if (base == 0 || m >= end || r8(m + kMobyState) != 0) return 0;
+    if (m >= end || r8(m + kMobyState) != 0) return 0;
     const int level = current_level();
     if (level != g.armed_level) return 0;
     const Boss* boss = boss_of(level, mem().read<std::uint16_t>(m + kMobyClass));
     if (boss == nullptr || !boss->gate || !g.gated.insert(m).second) return 0;
     const std::uint8_t group = r8(m + kMobyGroup);
     if (group == 0xFF) return 0;
-    const gaddr a = g.disc->groups + static_cast<gaddr>(level * encore::kGroupsPerLevel + (group & 0x7F));
+    const gaddr a = G(g.disc->groups) + static_cast<gaddr>(level * encore::kGroupsPerLevel + (group & 0x7F));
     const std::uint8_t was = r8(a);
     if (was & 0x80) {
         w8(a, static_cast<std::uint8_t>(was & 0x7F));
@@ -315,7 +336,7 @@ int moby_gate(void*, int slot, int phase) {
 }
 
 void after_record_death(gaddr moby) {
-    if (moby == 0) return;
+    if (moby == 0 || !in_ram(moby, kMobySize)) return;
     const int level = current_level();
     const Boss* boss = boss_of(level, mem().read<std::uint16_t>(moby + kMobyClass));
     if (boss == nullptr || g.boss_seen_tick >= 0) return;
@@ -420,4 +441,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.3.0", load)
+OPENRAC_MOD_CPP("encore", "0.3.1", load)

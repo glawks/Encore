@@ -108,6 +108,7 @@ int main(int argc, char** argv) {
     api.game = "rac2";
     api.version = "ntsc";
     api.memory = memory.data();
+    api.relocate_data = [](openrac_gaddr a) { return a; };
     api.log = [](openrac_mod*, int, const char* t) { std::printf("  [log] %s\n", t); };
     api.fail = [](openrac_mod*, const char* r) { std::printf("  [fail] %s\n", r); };
     api.setting_bool = [](openrac_mod*, const char* k) { return settings[k] == "true" ? 1 : 0; };
@@ -232,7 +233,18 @@ int main(int argc, char** argv) {
     menu(2);
     CHECK(settings["learned"].find("9:s50=00") != std::string::npos);
 
-    // 9. Not while loading.
+    // 9. A moby table pointer that is garbage (a float, mid-load) is never followed.
+    poke<uint32_t>(MOBYS, 0x3C23D82Au);
+    poke<uint32_t>(MOBYS + 8, 0x3C23E82Au);
+    load_level(3);
+    CHECK(gate(nullptr, 5, OPENRAC_MOBY_BEFORE) == 0);
+    poke<uint32_t>(MOBYS, TABLE);
+    poke<uint32_t>(MOBYS + 8, TABLE + 64 * 0x100u);
+    // A death with a bad moby address is ignored.
+    reinterpret_cast<void (*)(uint32_t, int32_t, int32_t)>(hooks.at("rac2.moby.record_death"))(0x3C23D82Au, 0, 0);
+    CHECK(true);
+
+    // 10. Not while loading.
     travelled = -2;
     phase = OPENRAC_PLAY_LOADING;
     menu(1);
