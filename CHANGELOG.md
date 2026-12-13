@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- The Siberius thief is built in: she comes back even on a save that is past Siberius.
+
 ## 0.5.0 (first public release)
 
 - **Rematch boss now** in OpenRAC's Encore tab: reloads the planet with its boss back.
