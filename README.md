@@ -38,7 +38,8 @@ there (default: Off).
 | Endako | Thug Leader's boss | **Built in.** Learned in game, with a start just before the fight |
 | Snivelak | Thug Leader's mech | **Built in.** Story byte 0x83 (proven) |
 | Damosel Orbit | Mothership | **Built in.** Story bytes 0xA1 and 0x88, read from the fight's end code |
-| Siberius, Dobbo, Yeedil | Thief, first mech, Protopet | Learned once (automatically for Siberius and Yeedil, with Learn in the Encore tab for Dobbo) |
+| Dobbo | First mech | **Built in.** Learned in game (story byte 0x2D) |
+| Siberius, Yeedil | Thief, Protopet | Learned once, automatically |
 
 Learned recipes use the same text as the Luau version's **Learned bosses** setting, so a line
 learned with either version works in both. To ship them to everyone, add the line to
