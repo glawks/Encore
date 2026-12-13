@@ -9,8 +9,11 @@
 //
 // Written as text, the same as the Luau version's "learned" setting:
 //   level:entry,entry;level:entry,...   entry = s<off>=<val> | g<group>=<val> | n<uid>   (hex)
+//                                               | p<x>/<y>/<z>/<yaw>  (decimal: where Rematch now
+//                                                 puts the hero; the Luau version ignores it)
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -27,12 +30,19 @@ constexpr int kGroupsPerLevel = 16;
 constexpr int kCountsPerLevel = 0x400;
 constexpr int kLevels = 31;
 
+// Where Rematch now puts the hero: a spot the player chose, just before the boss.
+struct Start {
+    bool set = false;
+    float x = 0, y = 0, z = 0, yaw = 0;
+};
+
 struct Recipe {
     std::map<int, std::uint8_t> story;
     std::map<int, std::uint8_t> groups;
     std::set<int> counts;
+    Start start;
 
-    bool empty() const { return story.empty() && groups.empty() && counts.empty(); }
+    bool empty() const { return story.empty() && groups.empty() && counts.empty() && !start.set; }
 };
 
 using Recipes = std::map<int, Recipe>;
@@ -78,6 +88,16 @@ inline Recipes parse(const std::string& text) {
         Recipe& recipe = out[static_cast<int>(level)];
         for (const std::string& entry : split(part.substr(colon + 1), ',')) {
             const char kind = entry[0];
+            if (kind == 'p') {
+                Start st;
+                char tail = 0;
+                if (std::sscanf(entry.c_str() + 1, "%f/%f/%f/%f%c", &st.x, &st.y, &st.z, &st.yaw, &tail) == 4
+                    && std::isfinite(st.x) && std::isfinite(st.y) && std::isfinite(st.z) && std::isfinite(st.yaw)) {
+                    st.set = true;
+                    recipe.start = st;
+                }
+                continue;
+            }
             const std::size_t eq = entry.find('=');
             const long key = hex(entry.substr(1, eq == std::string::npos ? std::string::npos : eq - 1));
             const long value = eq == std::string::npos ? 0 : hex(entry.substr(eq + 1));
@@ -116,6 +136,12 @@ inline std::string serialize(const Recipes& recipes) {
             std::snprintf(buf, sizeof buf, "n%x", uid);
             add(buf);
         }
+        if (recipe.start.set) {
+            char pos[96];
+            std::snprintf(pos, sizeof pos, "p%.2f/%.2f/%.2f/%.3f", recipe.start.x, recipe.start.y,
+                          recipe.start.z, recipe.start.yaw);
+            add(pos);
+        }
         if (entries.empty()) continue;
         if (!out.empty()) out += ';';
         out += std::to_string(level) + ":" + entries;
@@ -129,6 +155,10 @@ inline int merge(Recipe& into, const Recipe& from) {
     for (const auto& [k, v] : from.story) added += into.story.emplace(k, v).second ? 1 : 0;
     for (const auto& [k, v] : from.groups) added += into.groups.emplace(k, v).second ? 1 : 0;
     for (const int uid : from.counts) added += into.counts.insert(uid).second ? 1 : 0;
+    if (from.start.set && !into.start.set) {
+        into.start = from.start;
+        ++added;
+    }
     return added;
 }
 

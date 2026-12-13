@@ -10,6 +10,12 @@ Everything is in OpenRAC's menu: press **`**, open the **Encore** tab.
 
 - **Rematch boss now** reloads the planet you're on, the same as flying back to it, and the boss is
   there again. It runs when you close the menu.
+- **Set rematch start here**: stand just outside a boss's arena and choose it. From then on, Rematch
+  boss now on that planet puts Ratchet on that spot (on the ground, briefly invulnerable) once the
+  planet has reloaded. One spot per planet; setting it again moves it. It is saved in the `learned`
+  setting as `p<x>/<y>/<z>/<yaw>`, so it can be shared and baked into the built-in recipes too.
+  Pick a spot before the arena, not inside it: some fights only start when you walk in.
+- **Clear rematch start** goes back to the planet's normal landing spot.
 - **Learn the boss just beaten**: choose it right after beating a boss the mod doesn't know yet.
 
 In the launcher's settings, **Rematch** picks planets whose boss comes back every time you land

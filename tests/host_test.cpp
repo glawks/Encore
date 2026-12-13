@@ -46,6 +46,11 @@ static openrac_input input_state{};
 static std::vector<uint32_t> menu_actions;
 static std::vector<std::string> menu_rows;
 static std::pair<openrac_tick_boundary_fn, void*> boundary{};
+static uint32_t loads = 1;
+static float hero_at[4] = {12.5f, -40.25f, 7.0f, 1.5f};  // where hero_pose says the hero stands
+static float placed[4] = {0, 0, 0, 0};
+static uint32_t placed_flags = 0;
+static int places = 0;
 
 template <class T> static void poke(uint32_t a, T v) { std::memcpy(&memory[a], &v, sizeof v); }
 template <class T> static T peek(uint32_t a) { T v; std::memcpy(&v, &memory[a], sizeof v); return v; }
@@ -124,7 +129,7 @@ int main(int argc, char** argv) {
     api.on_frame = [](openrac_mod*, openrac_frame_fn fn, void* u) { frames.push_back({fn, u}); return 0; };
     api.on_pad = [](openrac_mod*, openrac_pad_fn fn, void* u) { pad = {fn, u}; return 0; };
     api.input = []() -> const openrac_input* { return &input_state; };
-    api.play_status = [](openrac_play_status* s) { s->phase = phase; s->level = peek<int32_t>(MAP); return OPENRAC_HOOK_OK; };
+    api.play_status = [](openrac_play_status* s) { s->phase = phase; s->level = peek<int32_t>(MAP); s->loads = loads; return OPENRAC_HOOK_OK; };
     api.play_travel = [](openrac_mod*, int level) { travelled = level; return OPENRAC_HOOK_OK; };
     api.play_skip = [](openrac_mod*) { return OPENRAC_HOOK_OK; };
     api.play_notice = [](openrac_mod*, const char* t) { notice_text = t ? t : ""; return OPENRAC_HOOK_OK; };
@@ -147,13 +152,25 @@ int main(int argc, char** argv) {
         return a;
     };
     api.developer_menu_set_label = [](openrac_mod*, uint32_t, const char*) { return OPENRAC_HOOK_OK; };
+    api.hero_pose = [](openrac_pose* p) {
+        p->position[0] = hero_at[0]; p->position[1] = hero_at[1]; p->position[2] = hero_at[2];
+        p->rotation[2] = hero_at[3];
+        return OPENRAC_HOOK_OK;
+    };
+    api.hero_place = [](openrac_mod*, const float pos[3], float yaw, uint32_t flags) {
+        placed[0] = pos[0]; placed[1] = pos[1]; placed[2] = pos[2]; placed[3] = yaw;
+        placed_flags = flags;
+        ++places;
+        return OPENRAC_HOOK_OK;
+    };
     api.on_tick_boundary = [](openrac_mod*, openrac_tick_boundary_fn fn, void* u) { boundary = {fn, u}; return OPENRAC_HOOK_OK; };
 
     static char handle[64];
     CHECK(load(&api, reinterpret_cast<openrac_mod*>(handle)) == 0);
     CHECK(hooks.count("rac2.level.load") && hooks.count("rac2.moby.record_death"));
     CHECK(gate != nullptr && boundary.first != nullptr);
-    CHECK(menu_rows.size() == 2 && menu_rows[0] == "Rematch boss now" && menu_rows[1] == "Learn the boss just beaten");
+    CHECK(menu_rows.size() == 4 && menu_rows[0] == "Rematch boss now" && menu_rows[1] == "Set rematch start here"
+          && menu_rows[2] == "Clear rematch start" && menu_rows[3] == "Learn the boss just beaten");
     CHECK(pad.first == nullptr && page_fn == nullptr);  // no keys, pad combos or pause menu
 
     // 1. Rematch off: landing on Snivelak with the boss beaten leaves him beaten.
@@ -244,7 +261,42 @@ int main(int argc, char** argv) {
     reinterpret_cast<void (*)(uint32_t, int32_t, int32_t)>(hooks.at("rac2.moby.record_death"))(0x3C23D82Au, 0, 0);
     CHECK(true);
 
-    // 10. Not while loading.
+    // 10. Rematch start: set on Oozla, then Rematch now puts Ratchet there once the level is back.
+    settings["rematch"] = "off";
+    load_level(1);
+    menu(3);
+    std::printf("  learned = %s\n", settings["learned"].c_str());
+    CHECK(settings["learned"].find("1:p12.50/-40.25/7.00/1.500") != std::string::npos);
+    places = 0;
+    menu(1);
+    CHECK(travelled == 1);
+    tick(5);
+    CHECK(places == 0);  // the level has not reloaded yet
+    phase = OPENRAC_PLAY_LOADING;
+    ++loads;
+    load_level(1);
+    tick();
+    CHECK(places == 0);  // still loading
+    phase = OPENRAC_PLAY_PLAYING;
+    tick();
+    CHECK(places == 1 && placed[0] == 12.5f && placed[1] == -40.25f && placed[2] == 7.0f && placed[3] == 1.5f);
+    CHECK(placed_flags == (OPENRAC_PLACE_INVULNERABLE | OPENRAC_PLACE_GROUND));
+    tick(5);
+    CHECK(places == 1);  // once only
+    // A rematch on a planet without a start does not move him.
+    load_level(16);
+    menu(1);
+    ++loads;
+    load_level(16);
+    tick();
+    CHECK(places == 1);
+    // Clear on Oozla: the start is gone from the setting, the learned flags stay.
+    load_level(1);
+    menu(4);
+    CHECK(settings["learned"].find("1:p") == std::string::npos);
+    CHECK(settings["learned"].find("20:s55=00") != std::string::npos);
+
+    // 11. Not while loading.
     travelled = -2;
     phase = OPENRAC_PLAY_LOADING;
     menu(1);

@@ -119,6 +119,11 @@ struct State {
 
     bool want_learn = false;    // chosen in OpenRAC's menu, done at the next tick
     bool want_rematch = false;
+    bool want_set_start = false;
+    bool want_clear_start = false;
+
+    int place_level = -1;          // Rematch now: put the hero at this level's start once it has loaded
+    std::uint32_t place_loads = 0; // play_status().loads when the reload was asked
 
     long notice_until = -1;
 };
@@ -165,6 +170,13 @@ bool rematch_wanted(int level) {
 }
 
 void load_learned() { g.learned = encore::parse(g.mod->setting<std::string>("learned")); }
+
+// The start Rematch now uses on a level: the player's own, else a built-in one.
+const encore::Start* start_of(int level) {
+    if (auto it = g.learned.find(level); it != g.learned.end() && it->second.start.set) return &it->second.start;
+    if (auto it = g.builtin.find(level); it != g.builtin.end() && it->second.start.set) return &it->second.start;
+    return nullptr;
+}
 
 // ---- Recipes ---------------------------------------------------------------------------------
 
@@ -276,6 +288,79 @@ void rematch_now() {
         return;
     }
     log(std::string(level_name(level)) + ": rematch now, reloading the level");
+    if (start_of(level) != nullptr) {
+        g.place_level = level;
+        g.place_loads = status.loads;
+    }
+}
+
+// ---- Rematch start ---------------------------------------------------------------------------
+
+void save_learned(const std::string& what) {
+    if (!g.mod->set_setting("learned", encore::serialize(g.learned))) {
+        g.mod->warn(what + " but could not save it (the setting may be too long)");
+    }
+}
+
+void set_start() {
+    const int level = current_level();
+    if (level < 0 || level >= encore::kLevels) return;
+    if (!g.mod->has_hero_place()) {
+        notice("Rematch start: this OpenRAC cannot move Ratchet (mod interface 1.14 or later)");
+        return;
+    }
+    openrac_pose pose;
+    if (!g.mod->hero_pose(pose)) {
+        notice("Rematch start: Ratchet is not in the level");
+        return;
+    }
+    encore::Start& st = g.learned[level].start;
+    st.set = true;
+    st.x = pose.position[0];
+    st.y = pose.position[1];
+    st.z = pose.position[2];
+    st.yaw = pose.rotation[2];
+    char line[128];
+    std::snprintf(line, sizeof line, "%s: rematch start set at %.1f, %.1f, %.1f", level_name(level), st.x, st.y, st.z);
+    save_learned(line);
+    notice(std::string(level_name(level)) + ": rematch start set here");
+    if (verbose()) log(line);
+}
+
+void clear_start() {
+    const int level = current_level();
+    auto it = g.learned.find(level);
+    if (it == g.learned.end() || !it->second.start.set) {
+        notice("Rematch start: none set on this planet");
+        return;
+    }
+    it->second.start = {};
+    if (it->second.empty()) g.learned.erase(it);
+    save_learned(std::string(level_name(level)) + ": rematch start cleared");
+    notice(std::string(level_name(level)) + ": rematch start cleared");
+}
+
+// After Rematch now's reload: once the level is there again, the hero goes to its start. OpenRAC
+// holds the place until the player is in control, so a scene at the landing is waited out.
+void place_after_rematch() {
+    if (g.place_level < 0) return;
+    const openrac_play_status status = g.mod->play_status();
+    if (status.loads == g.place_loads || status.phase == OPENRAC_PLAY_LOADING) return;
+    if (status.phase == OPENRAC_PLAY_FRONT_END || status.phase == OPENRAC_PLAY_NONE) {
+        g.place_level = -1;
+        return;
+    }
+    const int level = g.place_level;
+    g.place_level = -1;
+    if (current_level() != level) return;  // the reload went somewhere else
+    const encore::Start* st = start_of(level);
+    if (st == nullptr) return;
+    const float position[3] = {st->x, st->y, st->z};
+    if (g.mod->hero_place(position, st->yaw, OPENRAC_PLACE_INVULNERABLE | OPENRAC_PLACE_GROUND)) {
+        log(std::string(level_name(level)) + ": Ratchet put at the rematch start");
+    } else {
+        g.mod->warn(std::string(level_name(level)) + ": OpenRAC would not move Ratchet to the rematch start");
+    }
 }
 
 // ---- Hooks -----------------------------------------------------------------------------------
@@ -355,7 +440,13 @@ void on_frame() {
     }
     const bool want_rematch = g.want_rematch;
     const bool want_learn = g.want_learn;
-    g.want_rematch = g.want_learn = false;
+    const bool want_set_start = g.want_set_start;
+    const bool want_clear_start = g.want_clear_start;
+    g.want_rematch = g.want_learn = g.want_set_start = g.want_clear_start = false;
+
+    place_after_rematch();
+    if (want_set_start) set_start();
+    if (want_clear_start) clear_start();
 
     if (want_learn) {
         if (!g.have_arrival) {
@@ -379,22 +470,26 @@ void on_frame() {
 
 // A tab "Encore" in OpenRAC's menu, the mod's only controls (function keys are often taken by
 // other programs). The menu pauses the game, so a press reaches the mod when it closes.
-enum MenuAction : std::uint32_t { kMenuRematch = 1, kMenuLearn = 2 };
+enum MenuAction : std::uint32_t { kMenuRematch = 1, kMenuLearn = 2, kMenuSetStart = 3, kMenuClearStart = 4 };
 
 void on_tick_boundary(std::uint32_t) {
     std::uint32_t action;
     while ((action = g.mod->take_developer_menu_action()) != 0) {
         if (action == kMenuRematch) g.want_rematch = true;  // carried out by the next tick
         if (action == kMenuLearn) g.want_learn = true;
+        if (action == kMenuSetStart) g.want_set_start = true;
+        if (action == kMenuClearStart) g.want_clear_start = true;
     }
 }
 
 void add_developer_menu(openrac::Mod& mod) {
     static const openrac_developer_menu_item items[] = {
         {"Rematch boss now", nullptr, kMenuRematch, "Rematch"},
+        {"Set rematch start here", nullptr, kMenuSetStart, "Rematch"},
+        {"Clear rematch start", nullptr, kMenuClearStart, "Rematch"},
         {"Learn the boss just beaten", nullptr, kMenuLearn, "Learning"},
     };
-    if (!mod.has_developer_menu() || !mod.developer_menu("Encore", items, 2)) {
+    if (!mod.has_developer_menu() || !mod.developer_menu("Encore", items, sizeof items / sizeof items[0])) {
         throw openrac::Error("Encore needs OpenRAC's menu tabs (mod interface 1.10 or later)");
     }
     mod.on_tick_boundary(&on_tick_boundary);
@@ -441,4 +536,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.3.1", load)
+OPENRAC_MOD_CPP("encore", "0.3.2", load)

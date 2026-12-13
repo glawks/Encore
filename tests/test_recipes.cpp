@@ -52,6 +52,16 @@ int main() {
     CHECK(h.counts.size() == 2 && h.counts.count(0x40) && h.counts.count(0x41));
     // A nibble's bit 3 stays.
     CHECK(clear_count(0x9F, true) == 0x8F && clear_count(0x9F, false) == 0x98);
+
+    // A rematch start: parsed, written back the same, kept by a merge, junk ignored.
+    const Recipes ps = parse("1:g8=00,p1.00/-2.50/3.00/0.500;2:p1/2/3/x;3:pnan/1/1/1");
+    CHECK(ps.at(1).start.set && ps.at(1).start.y == -2.5f && ps.at(1).start.yaw == 0.5f);
+    CHECK(serialize(ps) == "1:g8=00,p1.00/-2.50/3.00/0.500");
+    Recipe keep = ps.at(1);
+    Recipe later;
+    later.start = {true, 9, 9, 9, 0};
+    merge(keep, later);
+    CHECK(keep.start.x == 1.0f);
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }
