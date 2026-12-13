@@ -6,12 +6,14 @@ can fight him as many times as you like.
 
 ## Using it
 
-- **Rematch now**: pause, go to **Options**, choose **Boss rematch**, then **Rematch boss now**.
-  You can also press **F8**, or hold **L1 + R1** and press **Select** on a controller. The planet
+- **Rematch now**: open OpenRAC's menu (the **`** key), go to the **Encore** tab and choose
+  **Rematch boss now**. It runs when you close the menu. You can also use the game's pause menu
+  (**Options**, then **Boss rematch**), press **F8**, or hold **L1 + R1** and press **Select** on a
+  controller. The planet
   reloads, the same as flying back to it, and the boss is there again.
 - **Rematch** setting: the planets whose boss comes back every time you land there. Default: Off.
-- **Learn key** (F9, or hold L2 + R2 and press Select): press it right after beating a boss the mod
-  doesn't know yet.
+- **Learn**: right after beating a boss the mod doesn't know yet, choose **Learn the boss just
+  beaten** in OpenRAC's menu's Encore tab, or press F9, or hold L2 + R2 and press Select.
 
 | Planet | Boss | How it comes back |
 |---|---|---|
@@ -50,9 +52,9 @@ workflow (`sdk/template/.github/workflows/build.yml` in OpenRAC) to `.github/wor
 
 - `tests/test_recipes.cpp`: the recipe text (shared with the Luau version), merging, and learning.
 - `tests/host_test.cpp`: loads the built library into a fake OpenRAC with a pretend game memory and
-  moby table. It covers Rematch now by key, pad and pause menu, the Endako and Oozla group resets
+  moby table. It covers Rematch now by key, pad, pause menu and OpenRAC's menu, the Endako and Oozla group resets
   on a boss's first update only, classes and planets that aren't touched, learning a Yeedil boss
-  and rematching him, reloads after a death, and refusing while a level loads. 22 checks.
+  and rematching him, reloads after a death, and refusing while a level loads. 24 checks.
 
 Neither has run in the real game yet. Two things to check there: that OpenRAC reloads the planet
 you're already on (its `play_travel` code doesn't refuse it), and that the bosses read their group

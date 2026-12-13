@@ -43,6 +43,9 @@ static void* page_user = nullptr;
 static std::string pause_label, notice_text, last_question;
 static int travelled = -2, phase = OPENRAC_PLAY_PLAYING;
 static openrac_input input_state{};
+static std::vector<uint32_t> menu_actions;
+static std::vector<std::string> menu_rows;
+static std::pair<openrac_tick_boundary_fn, void*> boundary{};
 
 template <class T> static void poke(uint32_t a, T v) { std::memcpy(&memory[a], &v, sizeof v); }
 template <class T> static T peek(uint32_t a) { T v; std::memcpy(&v, &memory[a], sizeof v); return v; }
@@ -130,6 +133,18 @@ int main(int argc, char** argv) {
     api.ui_cursor = [](openrac_mod*, int, int) { return 0; };
     api.ui_confirm = [](openrac_mod*, int, const char* q, uint32_t) { last_question = q; return OPENRAC_HOOK_OK; };
     api.ui_pause_item = [](openrac_mod*, const char* label, int) { pause_label = label; return OPENRAC_HOOK_OK; };
+    api.developer_menu = [](openrac_mod*, const char*, const openrac_developer_menu_item* items, uint32_t n) {
+        for (uint32_t i = 0; i < n; ++i) menu_rows.push_back(items[i].label);
+        return OPENRAC_HOOK_OK;
+    };
+    api.take_developer_menu_action = [](openrac_mod*) -> uint32_t {
+        if (menu_actions.empty()) return 0;
+        const uint32_t a = menu_actions.front();
+        menu_actions.erase(menu_actions.begin());
+        return a;
+    };
+    api.developer_menu_set_label = [](openrac_mod*, uint32_t, const char*) { return OPENRAC_HOOK_OK; };
+    api.on_tick_boundary = [](openrac_mod*, openrac_tick_boundary_fn fn, void* u) { boundary = {fn, u}; return OPENRAC_HOOK_OK; };
 
     static char handle[64];
     CHECK(load(&api, reinterpret_cast<openrac_mod*>(handle)) == 0);
@@ -221,7 +236,15 @@ int main(int argc, char** argv) {
     tick();
     CHECK(travelled == 20);
 
-    // 9. Not while loading.
+    // 9. OpenRAC's menu: the Encore tab's Rematch row, taken at the tick boundary.
+    CHECK(menu_rows.size() == 2 && menu_rows[0] == "Rematch boss now" && boundary.first != nullptr);
+    travelled = -2;
+    menu_actions.push_back(1);
+    boundary.first(boundary.second, 0);
+    tick();
+    CHECK(travelled == 20);
+
+    // 10. Not while loading.
     travelled = -2;
     phase = OPENRAC_PLAY_LOADING;
     press("F8");

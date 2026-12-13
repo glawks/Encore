@@ -9,7 +9,8 @@
 //      their object group's "done" bit (g_moby_group_flags[(moby[0xB0] & 0x7F) + level * 16] &
 //      0x80) and remove themselves when it is set. The mod watches each moby's first update and
 //      clears that bit just before it for the bosses' classes, so no recipe is needed for them.
-//   3. Rematch now (a key, a pad combination, or the pause menu's Options > Boss rematch): arms
+//   3. Rematch now (OpenRAC's menu's Encore tab, a key, a pad combination, or the pause menu's
+//      Options > Boss rematch): arms
 //      the planet you are on and reloads it at once with play_travel.
 #include <cstdint>
 #include <set>
@@ -412,6 +413,32 @@ void on_page(const openrac::UiPage& page, const openrac::UiEvent& event) {
     }
 }
 
+// ---- OpenRAC's own menu (the ` key) ----------------------------------------------------------
+
+// A tab "Encore" in OpenRAC's menu: the same two actions as the keys, for players whose function
+// keys another program takes. The menu pauses the game, so a press reaches the mod when it closes.
+enum MenuAction : std::uint32_t { kMenuRematch = 1, kMenuLearn = 2 };
+
+void on_tick_boundary(std::uint32_t) {
+    std::uint32_t action;
+    while ((action = g.mod->take_developer_menu_action()) != 0) {
+        if (action == kMenuRematch) g.pad_rematch = true;  // carried out by the next tick
+        if (action == kMenuLearn) g.pad_learn = true;
+    }
+}
+
+void add_developer_menu(openrac::Mod& mod) {
+    static const openrac_developer_menu_item items[] = {
+        {"Rematch boss now", "F8", kMenuRematch, "Rematch"},
+        {"Learn the boss just beaten", "F9", kMenuLearn, "Learning"},
+    };
+    if (!mod.has_developer_menu() || !mod.developer_menu("Encore", items, 2)) {
+        mod.warn("no tab in OpenRAC's menu on this port: use the keys or the pause menu");
+        return;
+    }
+    mod.on_tick_boundary(&on_tick_boundary);
+}
+
 // ---- Load ------------------------------------------------------------------------------------
 
 void load(openrac::Mod& mod) {
@@ -446,6 +473,7 @@ void load(openrac::Mod& mod) {
 
     mod.on_pad(&on_pad);
     mod.on_frame(&on_frame);
+    add_developer_menu(mod);
 
     if (mod.has_pause_items()) {
         const openrac::UiPage page = mod.ui_page(&on_page);
