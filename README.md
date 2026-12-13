@@ -16,7 +16,7 @@ just before the fight where a start spot is known.
 | Dobbo | First mech | **Works** (tested in game) | Built in, mostly a quick trip back: the fight is repeatable anyway. No start spot |
 | Yeedil | Protopet | **Works** (tested in game) | Built in. You land at the level start, next to the warp pad that takes you to his arena (the arena only loads through the pad, so Encore can't drop you inside it). After beating him, the end screen's Timewarp reads *Timewarp and fight the Protopet again* |
 | Damosel Orbit | Mothership | Built in, **untested** | Flags read from the game's code; not tried in game yet |
-| Siberius | Thief | **Works** (tested in game with Tabora unticked by hand; 0.5.3's automatic version untested) | Built in. Comes back even on a save past Siberius; Tabora leaves the ship's map during the fight and returns when she is beaten or you leave. Walk to her from the landing (no start spot: the chase is set up on the way) |
+| Siberius | Thief | **Works** (tested in game, 0.5.3) | Built in. Comes back even on a save past Siberius; Tabora leaves the ship's map during the fight and returns when she is beaten or you leave. Walk to her from the landing (no start spot: the chase is set up on the way) |
 | Maktar, Joba | Arena fights | Not covered | Use the arenas themselves |
 
 Other bosses Encore doesn't know yet can be learned: beat one with Encore running (or choose
