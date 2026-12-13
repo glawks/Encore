@@ -316,7 +316,24 @@ int main(int argc, char** argv) {
     CHECK(settings["learned"].find("1:p") == std::string::npos);
     CHECK(settings["learned"].find("20:s55=00") != std::string::npos);
 
-    // 11. Not while loading.
+    // 11. Swamp Monster I beaten, Rematch now at once: his kill counter is learned and cleared.
+    settings["learned"] = "";
+    tick();
+    load_level(4);
+    load_level(1);
+    const uint32_t sm = place(20, 2701, 8, 0x1d0);
+    poke<uint8_t>(GROUPS + 1 * 16 + 8, 0x80);
+    poke<uint8_t>(COUNTS + 1 * 0x400 + 0xe8, 0x01);  // uid 0x1d0's count
+    reinterpret_cast<void (*)(uint32_t, int32_t, int32_t)>(hooks.at("rac2.moby.record_death"))(sm, 0, 0);
+    tick(30);  // far less than the learning delay
+    menu(1);
+    std::printf("  learned = %s\n", settings["learned"].c_str());
+    CHECK(settings["learned"].find("n1d0") != std::string::npos);
+    ++loads;
+    load_level(1);
+    CHECK(peek<uint8_t>(COUNTS + 1 * 0x400 + 0xe8) == 0 && peek<uint8_t>(GROUPS + 1 * 16 + 8) == 0);
+
+    // 12. Not while loading.
     travelled = -2;
     phase = OPENRAC_PLAY_LOADING;
     menu(1);

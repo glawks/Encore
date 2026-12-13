@@ -59,7 +59,7 @@ constexpr gaddr kHeroVehicle = 0x2234;
 // Built in. Snivelak: proven by OpenRAC's save editor (story byte 0x83, 2 = beaten). Damosel Orbit:
 // the Mothership's end (mothership_destroy_parts, L23_00416388) sets story bytes 0xA1 and 0x88.
 // To ship more bosses, add a player's "Learned bosses" text here, after a ';'.
-constexpr const char* kBuiltinRecipes = "16:s83=00;23:s88=00,sa1=00";
+constexpr const char* kBuiltinRecipes = "1:g8=00,ne4;16:s83=00;23:s88=00,sa1=00";
 
 // Boss classes per level (rac2-decomp docs/game/moby-dispatch.tsv and the bosses' update code).
 // A first update of one is where its group bit is cleared; a death of one starts learning.
@@ -285,8 +285,9 @@ void rematch_now() {
     }
     const int level = current_level();
     if (level < 0 || level >= encore::kLevels) return;
-    // Take what this visit set before leaving, as the load would.
-    if (g.learn_pending && g.mod->setting<bool>("learn")) {
+    // Take what this visit set before leaving, as the load would; a boss beaten moments ago
+    // (before the learning delay) too, or his kill counter would keep him away.
+    if ((g.learn_pending || g.boss_seen_tick >= 0) && g.mod->setting<bool>("learn")) {
         learn("before the rematch");
         g.learn_pending = false;
     }
@@ -407,7 +408,9 @@ void before_level_load(int resume) {
     const int level = current_level();
     if (level < 0 || level >= encore::kLevels) return;
 
-    if (g.learn_pending && g.have_arrival && g.mod->setting<bool>("learn")) learn("on leaving");
+    if ((g.learn_pending || g.boss_seen_tick >= 0) && g.have_arrival && g.mod->setting<bool>("learn")) {
+        learn("on leaving");
+    }
 
     const bool forced = g.force_level == level;
     g.force_level = -1;
@@ -574,4 +577,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.3.3", load)
+OPENRAC_MOD_CPP("encore", "0.3.4", load)
