@@ -11,6 +11,8 @@
 //      clears that bit just before it for the bosses' classes, so no recipe is needed for them.
 //   3. Rematch now (OpenRAC's menu, the ` key: the Encore tab): arms
 //      the planet you are on and reloads it at once with play_travel.
+#include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <set>
@@ -176,6 +178,10 @@ struct State {
     bool want_quick = false;
     bool want_next_boss = false;
     bool want_dump = false;
+    bool want_set_point = false;
+    bool want_clear_point = false;
+
+    int prompt_key = -1;           // the boss whose rematch prompt is on the HUD now (-1 none)
 
     int place_level = -1;          // Rematch now: put the hero at this level's start once it has loaded
     int place_key = -1;            // the recipe whose start it is
@@ -190,6 +196,10 @@ struct State {
 };
 
 State g;
+
+// Between the pad report and the game's tick: whether the prompt is up, and a press of its button.
+std::atomic<bool> g_prompt_up{false};
+std::atomic<bool> g_prompt_pressed{false};
 
 
 openrac::Memory mem() { return g.mod->memory(); }
@@ -534,6 +544,133 @@ void clear_start() {
     notice(std::string(level_name(level)) + ": rematch start cleared");
 }
 
+// ---- Rematch points --------------------------------------------------------------------------
+
+// Like a vendor: standing at a boss's rematch point once he is beaten, the HUD reads "Press Square
+// to fight him again" (the button as the player's device has it: Square, X, or the bound key) and
+// that button reloads the planet with him back, as Rematch boss now does.
+constexpr float kPointRadius = 3.0f;  // game units from the point that show the prompt
+constexpr std::uint16_t kPromptButton = OPENRAC_PAD_SQUARE;
+
+const encore::Start* point_of(int k) {
+    if (auto it = g.learned.find(k); it != g.learned.end() && it->second.point.set) return &it->second.point;
+    if (auto it = g.builtin.find(k); it != g.builtin.end() && it->second.point.set) return &it->second.point;
+    return nullptr;
+}
+
+// Whether a boss (a recipe key) is beaten now: seen dying this visit, or his recipe would put back
+// a "done" bit of a group or a story byte that it wants clear. A rematch clears them, so the
+// prompt goes away until he is beaten again.
+bool beaten(int level, int k) {
+    if (g.boss_seen_tick >= 0 && encore::key(level, g.learn_boss - 1) == k) return true;
+    for (const encore::Recipes* rs : {&g.builtin, &g.learned}) {
+        auto it = rs->find(k);
+        if (it == rs->end()) continue;
+        for (const auto& [group, value] : it->second.groups) {
+            const gaddr a = G(g.disc->groups) + static_cast<gaddr>(level * encore::kGroupsPerLevel + group);
+            if ((value & 0x80) == 0 && in_ram(a) && (r8(a) & 0x80) != 0) return true;
+        }
+        for (const auto& [off, value] : it->second.story) {
+            const gaddr a = G(g.disc->story) + static_cast<gaddr>(off);
+            if (value == 0 && in_ram(a) && r8(a) != 0) return true;
+        }
+    }
+    return false;
+}
+
+void show_prompt(int level, int k) {
+    if (k == g.prompt_key) return;
+    g.prompt_key = k;
+    g_prompt_up = k >= 0;
+    if (k < 0) {
+        g.mod->hud_text_set({});
+        return;
+    }
+    openrac_hud_text line{};
+    std::snprintf(line.text, sizeof line.text, "Press " OPENRAC_UI_SQUARE " to fight %s again",
+                  boss_name(level, encore::key_boss(k) + 1));
+    line.x = 0.5f;
+    line.y = 0.78f;
+    line.scale = 1.0f;
+    line.rgba[0] = line.rgba[1] = line.rgba[2] = 128;
+    line.rgba[3] = 255;
+    line.flags = OPENRAC_HUD_SHADOW;
+    g.mod->hud_text_set({line});
+}
+
+// Each tick: the prompt of the beaten boss whose point Ratchet stands at, if any.
+void update_prompt() {
+    const int level = current_level();
+    const openrac_play_status status = g.mod->play_status();
+    openrac_pose pose;
+    int found = -1;
+    if (level >= 0 && level < encore::kLevels && status.phase == OPENRAC_PLAY_PLAYING
+        && g.mod->hero_pose(pose)) {
+        for (int b = 1; b <= bosses_on(level) && found < 0; ++b) {
+            const int k = encore::key(level, b - 1);
+            const encore::Start* pt = point_of(k);
+            if (pt == nullptr) continue;
+            const float dx = pose.position[0] - pt->x, dy = pose.position[1] - pt->y, dz = pose.position[2] - pt->z;
+            if (dx * dx + dy * dy + dz * dz <= kPointRadius * kPointRadius && beaten(level, k)) found = k;
+        }
+    }
+    show_prompt(level, found);
+    if (g_prompt_pressed.exchange(false) && found >= 0) {
+        g.chosen[level] = encore::key_boss(found) + 1;
+        show_prompt(level, -1);
+        rematch_now(false);
+    }
+}
+
+// The pad's report, before the game reads it: while the prompt is up its button is the rematch's,
+// so the game doesn't see it (no wrench swing).
+void on_pad(int port, std::uint8_t* report, int size) {
+    if (port != 0 || size < 2 || !g_prompt_up) return;
+    const std::uint16_t released = static_cast<std::uint16_t>(report[0] | (report[1] << 8));
+    static bool held = false;
+    const bool down = (released & kPromptButton) == 0;
+    if (down && !held) g_prompt_pressed = true;
+    held = down;
+    if (down) {
+        report[0] = static_cast<std::uint8_t>(report[0] | (kPromptButton & 0xFF));
+        report[1] = static_cast<std::uint8_t>(report[1] | (kPromptButton >> 8));
+    }
+}
+
+void set_point() {
+    const int level = current_level();
+    if (level < 0 || level >= encore::kLevels) return;
+    openrac_pose pose;
+    if (!g.mod->hero_pose(pose)) {
+        notice("Rematch point: Ratchet is not in the level");
+        return;
+    }
+    encore::Start& pt = g.learned[chosen_key(level)].point;
+    pt.set = true;
+    pt.x = pose.position[0];
+    pt.y = pose.position[1];
+    pt.z = pose.position[2];
+    char line[128];
+    std::snprintf(line, sizeof line, "%s: %s's rematch point set at %.1f, %.1f, %.1f", level_name(level),
+                  boss_name(level, chosen_boss(level)), pt.x, pt.y, pt.z);
+    save_learned(line);
+    log(line);
+    notice(std::string(boss_name(level, chosen_boss(level))) + ": rematch point set here");
+}
+
+void clear_point() {
+    const int level = current_level();
+    auto it = g.learned.find(chosen_key(level));
+    if (it == g.learned.end() || !it->second.point.set) {
+        notice(std::string("Rematch point: none set for ") + boss_name(level, chosen_boss(level)));
+        return;
+    }
+    it->second.point = {};
+    if (it->second.empty()) g.learned.erase(it);
+    save_learned(std::string(level_name(level)) + ": rematch point cleared");
+    notice(std::string(level_name(level)) + ": rematch point cleared");
+}
+
 // Writes the hero's position and yaw, his move stopped. Not while a vehicle drives him.
 bool write_hero(const encore::Start& st) {
     const gaddr pos = G(g.disc->hero);
@@ -603,6 +740,8 @@ void before_level_load(int resume) {
     }
 
     g.place_loaded = true;
+    g.prompt_key = -1;  // the HUD's lines go with the level
+    g_prompt_up = false;
     if (level != kSiberius) show_tabora("left Siberius");
     const bool forced = g.force_level == level;
     const int forced_boss = g.force_boss;
@@ -772,6 +911,9 @@ void on_frame() {
     place_after_rematch();
     if (want_set_start) set_start();
     if (want_clear_start) clear_start();
+    if (g.want_set_point) set_point();
+    if (g.want_clear_point) clear_point();
+    g.want_set_point = g.want_clear_point = false;
 
     if (want_learn) {
         if (!g.have_arrival) {
@@ -784,6 +926,7 @@ void on_frame() {
     }
     if (want_rematch) rematch_now(false);
     if (want_quick) rematch_now(true);
+    update_prompt();
     // A quick rematch the game never carried out leaves no reset waiting for a later death.
     if (g.quick_tick >= 0 && g.tick - g.quick_tick > kQuickTicks) {
         g.quick_tick = -1;
@@ -803,7 +946,8 @@ void on_frame() {
 
 // A tab "Encore" in OpenRAC's menu, the mod's only controls (function keys are often taken by
 // other programs). The menu pauses the game, so a press reaches the mod when it closes.
-enum MenuAction : std::uint32_t { kMenuRematch = 1, kMenuLearn = 2, kMenuSetStart = 3, kMenuClearStart = 4, kMenuQuick = 5, kMenuNextBoss = 6, kMenuDump = 7 };
+enum MenuAction : std::uint32_t { kMenuRematch = 1, kMenuLearn = 2, kMenuSetStart = 3, kMenuClearStart = 4, kMenuQuick = 5, kMenuNextBoss = 6, kMenuDump = 7,
+                                 kMenuSetPoint = 8, kMenuClearPoint = 9 };
 
 void on_tick_boundary(std::uint32_t) {
     std::uint32_t action;
@@ -815,6 +959,8 @@ void on_tick_boundary(std::uint32_t) {
         if (action == kMenuQuick) g.want_quick = true;
         if (action == kMenuNextBoss) g.want_next_boss = true;
         if (action == kMenuDump) g.want_dump = true;
+        if (action == kMenuSetPoint) g.want_set_point = true;
+        if (action == kMenuClearPoint) g.want_clear_point = true;
     }
 }
 
@@ -825,6 +971,8 @@ void add_developer_menu(openrac::Mod& mod) {
         {"Quick rematch (no reload, test)", nullptr, kMenuQuick, "Rematch"},
         {"Set rematch start here", nullptr, kMenuSetStart, "Rematch"},
         {"Clear rematch start", nullptr, kMenuClearStart, "Rematch"},
+        {"Set rematch point here (prompt)", nullptr, kMenuSetPoint, "Rematch"},
+        {"Clear rematch point", nullptr, kMenuClearPoint, "Rematch"},
         {"Learn the boss just beaten", nullptr, kMenuLearn, "Learning"},
         {"Log story flags and bosses here", nullptr, kMenuDump, "Learning"},
     };
@@ -901,6 +1049,7 @@ void load(openrac::Mod& mod) {
     }
 
     mod.on_frame(&on_frame);
+    mod.on_pad(&on_pad);
     add_developer_menu(mod);
 
     log(std::string("ready on ") + g.disc->version + ": rematch '" + mod.setting<std::string>("rematch")
@@ -909,4 +1058,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.5.4", load)
+OPENRAC_MOD_CPP("encore", "0.5.5", load)

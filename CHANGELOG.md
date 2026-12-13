@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.5
+
+- Rematch points: set one per boss from the menu (*Set rematch point here*). Once he is beaten, standing there shows "Press Square to fight him again" (drawn as your device's button) and the button starts the rematch. No points are built in yet.
+
 ## 0.5.4
 
 - Removed Dobbo's and Damosel Orbit's giant Clank fights (you can replay them in the game anyway) and Yeedil's Protopet, with the end screen's Timewarp relabel. Encore no longer touches those fights or that screen.

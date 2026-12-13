@@ -40,6 +40,7 @@ static std::pair<openrac_pad_fn, void*> pad{};
 static openrac_moby_update_fn gate = nullptr;
 static openrac_ui_fn page_fn = nullptr;
 static void* page_user = nullptr;
+static std::string hud_line;
 static std::string pause_label, notice_text, last_question;
 static int travelled = -2, phase = OPENRAC_PLAY_PLAYING;
 static openrac_input input_state{};
@@ -179,6 +180,7 @@ int main(int argc, char** argv) {
         ++places;
         return OPENRAC_HOOK_OK;
     };
+    api.hud_text_set = [](openrac_mod*, const openrac_hud_text* l, int n) { hud_line = n > 0 && l ? l[0].text : ""; return OPENRAC_HOOK_OK; };
     api.hook_entry = [](const char*, const char*) { return reinterpret_cast<void*>(&text_original); };
     api.on_tick_boundary = [](openrac_mod*, openrac_tick_boundary_fn fn, void* u) { boundary = {fn, u}; return OPENRAC_HOOK_OK; };
 
@@ -186,11 +188,12 @@ int main(int argc, char** argv) {
     CHECK(load(&api, reinterpret_cast<openrac_mod*>(handle)) == 0);
     CHECK(hooks.count("rac2.level.load") && hooks.count("rac2.moby.record_death"));
     CHECK(gate != nullptr && boundary.first != nullptr);
-    CHECK(menu_rows.size() == 7 && menu_rows[0] == "Rematch boss now" && menu_rows[1] == "Next boss on this planet"
+    CHECK(menu_rows.size() == 9 && menu_rows[0] == "Rematch boss now" && menu_rows[1] == "Next boss on this planet"
           && menu_rows[2] == "Quick rematch (no reload, test)" && menu_rows[3] == "Set rematch start here"
-          && menu_rows[4] == "Clear rematch start" && menu_rows[5] == "Learn the boss just beaten"
-          && menu_rows[6] == "Log story flags and bosses here");
-    CHECK(pad.first == nullptr && page_fn == nullptr);  // no keys, pad combos or pause menu
+          && menu_rows[4] == "Clear rematch start" && menu_rows[5] == "Set rematch point here (prompt)"
+          && menu_rows[6] == "Clear rematch point" && menu_rows[7] == "Learn the boss just beaten"
+          && menu_rows[8] == "Log story flags and bosses here");
+    CHECK(pad.first != nullptr && page_fn == nullptr);  // the pad only for the rematch point's prompt
 
     // 1. Rematch off: landing on Snivelak with the boss beaten leaves him beaten.
     poke<uint8_t>(STORY + 0x83, 2);
@@ -486,6 +489,45 @@ int main(int argc, char** argv) {
         unlocked = -1;
         unlock(9);
         CHECK(unlocked == 9);
+    }
+
+    // 20. Rematch point: a prompt by Snivelak's arena once the Thug Leader is beaten; its button
+    // (Square, held back from the game) is Rematch now for him.
+    {
+        settings["learned"] = "";
+        tick();
+        phase = OPENRAC_PLAY_PLAYING;
+        travelled = -2;
+        poke<uint8_t>(STORY + 0x83, 0);
+        load_level(16);
+        hero_at[0] = 100.0f; hero_at[1] = 200.0f; hero_at[2] = 30.0f;
+        menu(8);
+        CHECK(settings["learned"].find("16:r100.00/200.00/30.00") != std::string::npos);
+        tick();
+        CHECK(hud_line.empty());  // not beaten: no prompt
+        poke<uint8_t>(STORY + 0x83, 2);
+        tick();
+        std::printf("  hud = %s\n", hud_line.c_str());
+        CHECK(hud_line == "Press \x13 to fight Thug Leader again");
+        hero_at[0] = 110.0f;
+        tick();
+        CHECK(hud_line.empty());  // walked away
+        hero_at[0] = 101.0f;
+        tick();
+        CHECK(!hud_line.empty());
+        uint8_t report[18];
+        std::memset(report, 0xFF, sizeof report);
+        report[1] = 0x7F;  // Square down
+        pad.first(pad.second, 0, report, sizeof report);
+        CHECK(report[1] == 0xFF);  // the game does not see it
+        tick();
+        CHECK(travelled == 16 && hud_line.empty());
+        load_level(16);
+        CHECK(peek<uint8_t>(STORY + 0x83) == 0);
+        tick();
+        CHECK(hud_line.empty());  // back for the rematch: no prompt
+        menu(9);
+        CHECK(settings["learned"].find("16:r") == std::string::npos);
     }
 
     // 16. Not while loading.
