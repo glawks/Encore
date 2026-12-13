@@ -83,7 +83,8 @@ python3 .sdk/openrac-mod-sdk-1.42.0/tools/package_mod.py build/package/encore -o
 
 Or pass `-DOPENRAC_SDK=<OpenRAC>/sdk` to build against an OpenRAC checkout.
 
-The build workflow (`.github/workflows/build.yml`, the SDK template's) builds and tests every push on
+The build workflow (`.github/workflows/build.yml`, the SDK template's) runs only for a version tag or when started
+by hand (Actions, build, Run workflow), not on pushes or pull requests. It builds and tests on
 Windows, Linux, macOS and Android, and attests each archive's build provenance. A `v<version>` tag
 publishes the archives and `SHA256SUMS` on that release, so players can install by pasting the
 repository's link in the launcher. Check a download with

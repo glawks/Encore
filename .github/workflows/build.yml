@@ -4,7 +4,7 @@
 # both: native mods are built from the top CMakeLists.txt, which makes every one of them; script
 # mods ("type": "script", docs/port/MODS.md section 11) are packaged as they are, with no build.
 #
-# Each push and pull request: every native mod built and tested on Windows, Linux and macOS, and
+# Each run (Encore: a tag or a run started by hand): every native mod built and tested on Windows, Linux and macOS, and
 # built for Android, against the SDK sdk.lock pins (tools/fetch_sdk.py), each platform's build
 # packaged as <id>-<version>-<platform>.zip and the platforms joined into <id>-<version>.zip; every
 # script mod packaged as <id>-<version>.zip; and SHA256SUMS over them all: the run's artifacts. A tag
@@ -17,11 +17,11 @@
 # with `gh attestation verify <zip> --repo glawks/Encore`.
 name: build
 
+# Encore builds only for a release tag, or when started by hand (Actions > build > Run workflow):
+# no build on pushes to dev or main, nor on pull requests, to keep Actions use low.
 on:
   push:
-    branches: [master, main]
     tags: ["v*", "*-v*"]
-  pull_request:
   workflow_dispatch:
 
 permissions:
