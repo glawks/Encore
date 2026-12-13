@@ -69,7 +69,12 @@ constexpr gaddr kCheckpointRot = 0x20;  // g_hero_state + 0x22C1: the level loop
 // Built in. Snivelak: proven by OpenRAC's save editor (story byte 0x83, 2 = beaten). Damosel Orbit:
 // the Mothership's end (mothership_destroy_parts, L23_00416388) sets story bytes 0xA1 and 0x88.
 // To ship more bosses, add a player's "Learned bosses" text here, after a ';'.
-constexpr const char* kBuiltinRecipes = "1:g8=00,ne4;16:s83=00;23:s88=00,sa1=00";
+// Learned in the game (tom, 0.3.7): Oozla's Swamp Monster I and Snivelak, each with a rematch start
+// just before the fight. Mothership from the decompilation.
+constexpr const char* kBuiltinRecipes =
+    "1:g8=00,gc=3f,ne4,ne5,p297.57/519.53/109.00/2.742;"
+    "16:s83=00,s99=04,n86,n9b,n9c,n9d,n9e,n9f,na0,na1,na2,na3,na4,p633.40/521.31/100.00/-2.923;"
+    "23:s88=00,sa1=00";
 
 // Boss classes per level (rac2-decomp docs/game/moby-dispatch.tsv and the bosses' update code).
 // A first update of one is where its group bit is cleared; a death of one starts learning.
@@ -674,4 +679,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.3.7", load)
+OPENRAC_MOD_CPP("encore", "0.3.8", load)

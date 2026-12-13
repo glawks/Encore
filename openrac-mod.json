@@ -2,7 +2,7 @@
   "format": 2,
   "id": "encore",
   "name": "Encore: boss rematches",
-  "version": "0.3.7",
+  "version": "0.3.8",
   "author": "glawks",
   "description": "Fight Going Commando's bosses again, as often as you like. Open OpenRAC's menu (the ` key), go to the Encore tab and choose Rematch boss now: the planet reloads with its boss waiting for you. Or pick planets in the settings so the boss is back each time you land. Oozla's and Endako's bosses come back on their own; Snivelak's and the Mothership are built in; any other boss is learned once (Encore tab: Learn the boss just beaten).",
   "license": "GPL-3.0-or-later",
