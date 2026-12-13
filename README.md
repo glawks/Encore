@@ -39,7 +39,8 @@ there (default: Off).
 | Snivelak | Thug Leader's mech | **Built in.** Story byte 0x83 (proven) |
 | Damosel Orbit | Mothership | **Built in.** Story bytes 0xA1 and 0x88, read from the fight's end code |
 | Dobbo | First mech | **Built in.** Learned in game (story byte 0x2D) |
-| Siberius, Yeedil | Thief, Protopet | Learned once, automatically |
+| Yeedil | Protopet | **Built in.** Learned in game; the start is where the cutscene to the arena begins |
+| Siberius | Thief | Learned once, automatically |
 
 Learned recipes use the same text as the Luau version's **Learned bosses** setting, so a line
 learned with either version works in both. To ship them to everyone, add the line to
