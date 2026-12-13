@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.3
+
+- Siberius thief rematch: Encore takes Tabora off the ship's map (and its "visited" mark) while you fight her, because the chase and the truck door stay shut while Tabora is unlocked. Tabora comes back as soon as she is beaten (without a second copy on the map) or when you leave Siberius.
+
 ## 0.5.2
 
 - Rematch now also takes the boss's mobys and his groups' off the killed lists of the visit, as Quick rematch does: reloading the planet you are on kept them (Siberius's chase stayed done, the truck door shut).

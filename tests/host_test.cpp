@@ -58,6 +58,8 @@ template <class T> static T peek(uint32_t a) { T v; std::memcpy(&v, &memory[a], 
 
 static int32_t level_load_original(int32_t, int32_t) { return 1; }
 static void record_death_original(uint32_t, int32_t, int32_t) {}
+static int unlocked = -1;
+static void planet_unlock_original(int32_t level) { unlocked = level; }
 // The game's texts: id 0x123 is the end screen's Timewarp choice, 0x7F10 the port's first slot.
 static constexpr uint32_t kTextAt = 0x300000, kSlotAt = 0x301000;
 static int32_t text_original(int32_t id) { return id == 0x7F10 ? int32_t(kSlotAt) : int32_t(kTextAt); }
@@ -133,6 +135,7 @@ int main(int argc, char** argv) {
         *original = n == "rac2.level.load"                       ? reinterpret_cast<void*>(&level_load_original)
                     : n == "rac2.moby.box_breaker_pickup.update" ? reinterpret_cast<void*>(&pickup_original)
                     : n == "rac2.text.by_id"                     ? reinterpret_cast<void*>(&text_original)
+                    : n == "rac2.planet.unlock"                  ? reinterpret_cast<void*>(&planet_unlock_original)
                                                                  : reinterpret_cast<void*>(&record_death_original);
         return OPENRAC_HOOK_OK;
     };
@@ -484,6 +487,33 @@ int main(int argc, char** argv) {
     place(20, 3679, 4, 0x55);
     menu(7);
     tick(1);
+
+    // 19. Siberius: the rematch takes Tabora off the ship's map; beating the thief puts it back
+    // without the game's own unlock (Tabora is still in the map's order list), and so does leaving.
+    {
+        constexpr uint32_t avail = 0x1A7BC8 + 8, visited = avail + 0x20;
+        auto unlock = reinterpret_cast<void (*)(int32_t)>(hooks.at("rac2.planet.unlock"));
+        poke<uint8_t>(avail, 1);
+        poke<uint8_t>(visited, 1);
+        load_level(7);
+        menu(1);
+        CHECK(travelled == 7);
+        load_level(7);
+        CHECK(peek<uint8_t>(avail) == 0 && peek<uint8_t>(visited) == 0);
+        unlocked = -1;
+        unlock(8);
+        CHECK(unlocked == -1 && peek<uint8_t>(avail) == 1 && peek<uint8_t>(visited) == 1);
+        unlock(8);
+        CHECK(unlocked == 8);  // not hidden any more: the game's own unlock runs
+        menu(1);
+        load_level(7);
+        CHECK(peek<uint8_t>(avail) == 0);
+        load_level(3);
+        CHECK(peek<uint8_t>(avail) == 1 && peek<uint8_t>(visited) == 1);
+        unlocked = -1;
+        unlock(9);
+        CHECK(unlocked == 9);
+    }
 
     // 16. Not while loading.
     travelled = -2;

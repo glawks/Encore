@@ -40,12 +40,13 @@ struct Disc {
     gaddr killed;      // g_bolt_collection_table: +0x464, a byte per moby uid, its group + 2 once killed
     gaddr checkpoint;  // g_bolt_collection_checkpoint: the same at the last checkpoint, and where he respawns
     gaddr owned;       // g_item_owned_flags: a byte by item number
+    gaddr available;   // g_abLevelAvailableFlags: a byte by level, on the ship's map (+0x20: visited markers)
 };
 
 constexpr Disc kDiscs[] = {
-    {"ntsc", 0x001395B8u, 0x001A79F0u, 0x0019B2E8u, 0x0019B4A8u, 0x001B1B5Cu, 0x00189EA0u, 0x00210D40u, 0x002119B0u, 0x001A7AF8u},
-    {"pal", 0x00139638u, 0x001A7A78u, 0x0019B368u, 0x0019B528u, 0x001B1B5Cu, 0x00189F20u, 0x00210DC0u, 0x00211A30u, 0x001A7B80u},
-    {"ntsc2", 0x001395B8u, 0x001A79F8u, 0x0019B2E8u, 0x0019B4A8u, 0x001B1ADCu, 0x00189EA0u, 0x00210D40u, 0x002119B0u, 0x001A7B00u},
+    {"ntsc", 0x001395B8u, 0x001A79F0u, 0x0019B2E8u, 0x0019B4A8u, 0x001B1B5Cu, 0x00189EA0u, 0x00210D40u, 0x002119B0u, 0x001A7AF8u, 0x001A7BC8u},
+    {"pal", 0x00139638u, 0x001A7A78u, 0x0019B368u, 0x0019B528u, 0x001B1B5Cu, 0x00189F20u, 0x00210DC0u, 0x00211A30u, 0x001A7B80u, 0x001A7C50u},
+    {"ntsc2", 0x001395B8u, 0x001A79F8u, 0x0019B2E8u, 0x0019B4A8u, 0x001B1ADCu, 0x00189EA0u, 0x00210D40u, 0x002119B0u, 0x001A7B00u, 0x001A7BD0u},
 };
 
 constexpr gaddr kMobySize = 0x100;
@@ -296,8 +297,46 @@ int apply(int level, const encore::Recipe& recipe) {
     return n;
 }
 
+// ---- Siberius and Tabora ---------------------------------------------------------------------
+
+// The thief's chase on Siberius only starts while Tabora, which beating her unlocks, is neither on
+// the ship's map nor visited (tested by hand in the save editor). A Siberius rematch hides both,
+// and puts them back when she unlocks Tabora again (Planet_Unlock, whose own call is then skipped:
+// Tabora never left the map's order list) or when Ratchet leaves Siberius without beating her.
+constexpr int kSiberius = 7;
+constexpr int kTabora = 8;
+constexpr gaddr kVisited = 0x20;  // g_levelVisitedMarkers, after g_abLevelAvailableFlags
+
+struct TaboraHidden {
+    bool hidden = false;
+    std::uint8_t available = 0, visited = 0;
+} g_tabora;
+
+void hide_tabora() {
+    if (g_tabora.hidden) return;
+    const gaddr a = G(g.disc->available) + kTabora;
+    if (!in_ram(a, kVisited + 1)) return;
+    g_tabora.available = r8(a);
+    g_tabora.visited = r8(a + kVisited);
+    if (g_tabora.available == 0 && g_tabora.visited == 0) return;  // not unlocked yet: nothing to do
+    g_tabora.hidden = true;
+    w8(a, 0);
+    w8(a + kVisited, 0);
+    log("Siberius: Tabora off the ship's map for the thief's rematch (back when she is beaten or you leave)");
+}
+
+void show_tabora(const char* why) {
+    if (!g_tabora.hidden) return;
+    const gaddr a = G(g.disc->available) + kTabora;
+    w8(a, g_tabora.available);
+    w8(a + kVisited, g_tabora.visited);
+    g_tabora.hidden = false;
+    log(std::string("Tabora back on the ship's map (") + why + ")");
+}
+
 // Puts back a level's boss `boss` (0 every one of them).
 void reset_level(int level, int boss) {
+    if (level == kSiberius && boss <= 1) hide_tabora();
     int n = 0;
     for (const encore::Recipes* rs : {&g.builtin, &g.learned}) {
         for (const auto& [k, recipe] : *rs) {
@@ -572,6 +611,7 @@ void before_level_load(int resume) {
     }
 
     g.place_loaded = true;
+    if (level != kSiberius) show_tabora("left Siberius");
     if (g.timewarp_rematch) {
         g.timewarp_rematch = false;
         unrelabel();
@@ -929,6 +969,14 @@ void load(openrac::Mod& mod) {
             after_record_death(moby);
         });
 
+    mod.hook<openrac::rac2::Planet_Unlock>([](auto original, std::int32_t level) {
+        if (level == kTabora && g_tabora.hidden) {
+            show_tabora("the thief beaten");
+            return;
+        }
+        original(level);
+    });
+
     mod.hook<openrac::rac2::Moby_BoxBreakerPickup_Update>([](auto original, std::uint32_t moby) {
         const gaddr item = G(g.disc->owned) + kBoxBreaker;
         if (!swamp_monster_ii_back() || !in_ram(item)) return original(moby);
@@ -956,4 +1004,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.5.2", load)
+OPENRAC_MOD_CPP("encore", "0.5.3", load)
