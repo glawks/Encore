@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.6
+
+- The rematch prompt's button shows now: "#" (the Square icon) on a PlayStation pad, the letter on an Xbox-style pad ("X"), the bound key on keyboard and mouse. The button token drew nothing in game.
+- Rematch points built in for Oozla's Swamp Monster I and II (tom's).
+
 ## 0.5.5
 
 - Rematch points: set one per boss from the menu (*Set rematch point here*). Once he is beaten, standing there shows "Press Square to fight him again" (drawn as your device's button) and the button starts the rematch. No points are built in yet.

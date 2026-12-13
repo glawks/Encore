@@ -41,6 +41,7 @@ static openrac_moby_update_fn gate = nullptr;
 static openrac_ui_fn page_fn = nullptr;
 static void* page_user = nullptr;
 static std::string hud_line;
+static int button_kind = OPENRAC_BUTTONS_PLAYSTATION;
 static std::string pause_label, notice_text, last_question;
 static int travelled = -2, phase = OPENRAC_PLAY_PLAYING;
 static openrac_input input_state{};
@@ -181,6 +182,10 @@ int main(int argc, char** argv) {
         return OPENRAC_HOOK_OK;
     };
     api.hud_text_set = [](openrac_mod*, const openrac_hud_text* l, int n) { hud_line = n > 0 && l ? l[0].text : ""; return OPENRAC_HOOK_OK; };
+    api.button_label = [](openrac_mod*, uint32_t, char* out, uint32_t n) {
+        std::snprintf(out, n, "%s", button_kind == OPENRAC_BUTTONS_LETTERS ? "X" : OPENRAC_UI_SQUARE);
+        return button_kind;
+    };
     api.hook_entry = [](const char*, const char*) { return reinterpret_cast<void*>(&text_original); };
     api.on_tick_boundary = [](openrac_mod*, openrac_tick_boundary_fn fn, void* u) { boundary = {fn, u}; return OPENRAC_HOOK_OK; };
 
@@ -508,7 +513,11 @@ int main(int argc, char** argv) {
         poke<uint8_t>(STORY + 0x83, 2);
         tick();
         std::printf("  hud = %s\n", hud_line.c_str());
-        CHECK(hud_line == "Press \x13 to fight Thug Leader again");
+        CHECK(hud_line == "Press # to fight Thug Leader again");
+        button_kind = OPENRAC_BUTTONS_LETTERS;
+        tick();
+        CHECK(hud_line == "Press X to fight Thug Leader again");  // an Xbox pad
+        button_kind = OPENRAC_BUTTONS_PLAYSTATION;
         hero_at[0] = 110.0f;
         tick();
         CHECK(hud_line.empty());  // walked away

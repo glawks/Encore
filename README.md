@@ -5,12 +5,12 @@ lets you fight bosses you've already beaten, as often as you like. Press **`**, 
 tab, choose **Rematch boss now**, and the planet reloads with its boss waiting, with Ratchet dropped
 just before the fight where a start spot is known.
 
-## Boss status (0.5.5)
+## Boss status (0.5.6)
 
 | Planet | Boss | Status | Notes |
 |---|---|---|---|
-| Oozla | Swamp Monster I | **Works** (tested in game) | Built in, starts just before the fight |
-| Oozla | Swamp Monster II | **Works** (tested in game) | Built in. Pick him with *Next boss on this planet*. Starts inside the pipe past the Box Breaker door; the door and his Box Breaker are handled even if you own it |
+| Oozla | Swamp Monster I | **Works** (tested in game) | Built in, starts just before the fight; rematch prompt by the arena |
+| Oozla | Swamp Monster II | **Works** (tested in game) | Built in. Pick him with *Next boss on this planet*. Starts inside the pipe past the Box Breaker door; the door and his Box Breaker are handled even if you own it; rematch prompt built in |
 | Endako | Endako boss | **Works** (tested in game) | Built in, starts just before the fight |
 | Snivelak | Thug Leader's mech | **Works** (tested in game) | Built in, starts just before the fight |
 | Siberius | Thief | **Works** (tested in game, 0.5.3) | Built in. Comes back even on a save past Siberius; Tabora leaves the ship's map during the fight and returns when she is beaten or you leave. Walk to her from the landing (no start spot: the chase is set up on the way) |
