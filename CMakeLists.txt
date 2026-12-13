@@ -20,6 +20,25 @@ find_package(OpenRACMod 1.15 REQUIRED)
 
 openrac_add_mod(encore MANIFEST openrac-mod.json SOURCES src/encore.cpp)
 
+# The rematch prompt's Oxanium glyph atlas, made at configure time from Google Fonts (checked by
+# hash; Pillow is fetched into a cache if missing). No TTF is shipped, only its OFL notice.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(FONT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated-fonts")
+file(MAKE_DIRECTORY "${FONT_DIR}")
+if(NOT EXISTS "${FONT_DIR}/nativeplus_fonts_generated.h" OR NOT EXISTS "${FONT_DIR}/oxanium-OFL.txt")
+  execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_fonts.py"
+    --output "${FONT_DIR}/nativeplus_fonts_generated.h" RESULT_VARIABLE FONT_RESULT)
+  if(NOT FONT_RESULT EQUAL 0 OR NOT EXISTS "${FONT_DIR}/oxanium-OFL.txt")
+    message(FATAL_ERROR "Encore: Oxanium atlas generation failed")
+  endif()
+endif()
+target_include_directories(encore PRIVATE "${FONT_DIR}")
+get_target_property(encore_package encore OPENRAC_MOD_PACKAGE_DIR)
+if(encore_package)
+  configure_file("${FONT_DIR}/oxanium-OFL.txt" "${encore_package}/LICENSE.Oxanium-OFL.txt" COPYONLY)
+  configure_file("${CMAKE_CURRENT_SOURCE_DIR}/THIRD_PARTY_NOTICES.md" "${encore_package}/THIRD_PARTY_NOTICES.md" COPYONLY)
+endif()
+
 enable_testing()
 add_executable(encore_recipes_test tests/test_recipes.cpp)
 target_include_directories(encore_recipes_test PRIVATE src)

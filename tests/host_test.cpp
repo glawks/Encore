@@ -186,6 +186,10 @@ int main(int argc, char** argv) {
         std::snprintf(out, n, "%s", button_kind == OPENRAC_BUTTONS_LETTERS ? "X" : OPENRAC_UI_SQUARE);
         return button_kind;
     };
+    // No overlay images here: the prompt falls back to the game's HUD text.
+    api.overlay_image_create = [](openrac_mod*, const openrac_overlay_image*) { return 0; };
+    api.overlay_image_destroy = [](openrac_mod*, int) { return OPENRAC_HOOK_OK; };
+    api.on_overlay_phases = [](openrac_mod*, openrac_overlay_fn, void*, uint32_t) { return int(OPENRAC_HOOK_UNKNOWN); };
     api.hook_entry = [](const char*, const char*) { return reinterpret_cast<void*>(&text_original); };
     api.on_tick_boundary = [](openrac_mod*, openrac_tick_boundary_fn fn, void* u) { boundary = {fn, u}; return OPENRAC_HOOK_OK; };
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.7
+
+- The rematch prompt is drawn in Oxanium through OpenRAC's overlay (the font atlas is made at build time, as in Expanded Quick Select), with the button written out: "Square", "X" or your bound key. Where OpenRAC can't draw overlay images, it falls back to the game's HUD font.
+
 ## 0.5.6
 
 - The rematch prompt's button shows now: "#" (the Square icon) on a PlayStation pad, the letter on an Xbox-style pad ("X"), the bound key on keyboard and mouse. The button token drew nothing in game.

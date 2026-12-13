@@ -21,6 +21,7 @@
 
 #include "openrac/games/rac2.hpp"
 #include "openrac/mod.hpp"
+#include "prompt_label.hpp"
 #include "recipes.hpp"
 
 namespace {
@@ -581,6 +582,9 @@ bool beaten(int level, int k) {
 // The prompt's button as the player's device has it. The HUD's button token drew nothing in game
 // (0.5.5), so it is text: the HUD font's '#' (its Square icon) on a PlayStation pad, else the
 // letter ("X") or the bound key ("RMB") OpenRAC gives.
+encore::PromptLabel g_label;  // the prompt in Oxanium, where OpenRAC draws overlay images
+bool g_label_ready = false;
+
 std::string prompt_button() {
     int kind = OPENRAC_HOOK_UNKNOWN;
     std::string label = g.mod->button_label(kPromptButton, &kind);
@@ -591,7 +595,7 @@ std::string prompt_button() {
         }
         if (!out.empty()) return out;
     }
-    return "#";
+    return g_label_ready ? "Square" : "#";
 }
 
 std::string g_prompt_label;
@@ -603,7 +607,12 @@ void show_prompt(int level, int k) {
     g_prompt_label = button;
     g_prompt_up = k >= 0;
     if (k < 0) {
-        g.mod->hud_text_set({});
+        if (g_label_ready) g_label.show("");
+        else g.mod->hud_text_set({});
+        return;
+    }
+    if (g_label_ready) {
+        g_label.show("Press " + button + " to fight " + boss_name(level, encore::key_boss(k) + 1) + " again");
         return;
     }
     openrac_hud_text line{};
@@ -761,6 +770,7 @@ void before_level_load(int resume) {
 
     g.place_loaded = true;
     g.prompt_key = -1;  // the HUD's lines go with the level
+    if (g_label_ready) g_label.show("");
     g_prompt_up = false;
     if (level != kSiberius) show_tabora("left Siberius");
     const bool forced = g.force_level == level;
@@ -1070,6 +1080,8 @@ void load(openrac::Mod& mod) {
 
     mod.on_frame(&on_frame);
     mod.on_pad(&on_pad);
+    g_label_ready = g_label.init(mod);
+    log(g_label_ready ? "rematch prompt in Oxanium" : "rematch prompt in the game's HUD font (no overlay images here)");
     add_developer_menu(mod);
 
     log(std::string("ready on ") + g.disc->version + ": rematch '" + mod.setting<std::string>("rematch")
@@ -1078,4 +1090,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.5.6", load)
+OPENRAC_MOD_CPP("encore", "0.5.7", load)
