@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.18
+
+- Endako's rematch point built in (tom's): every built-in boss now has one.
+
 ## 0.5.17
 
 - Snivelak's rematch point built in (tom's).
