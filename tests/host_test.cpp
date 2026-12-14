@@ -32,7 +32,7 @@ constexpr uint32_t TABLE = 0x00800000;  // where the pretend moby table lives
 static std::vector<uint8_t> memory(32u << 20);
 static std::map<std::string, std::string> settings = {
     {"rematch", "off"}, {"learn", "true"}, {"learn_key", "F9"}, {"rematch_key", "F8"},
-    {"learned", ""}, {"verbose", "true"},
+    {"learned", ""}, {"verbose", "true"}, {"dev", "true"},
 };
 static std::map<std::string, void*> hooks;
 static std::vector<std::pair<openrac_frame_fn, void*>> frames;
@@ -215,6 +215,15 @@ int main(int argc, char** argv) {
           && menu_rows[6] == "Clear rematch point" && menu_rows[7] == "Learn the boss just beaten"
           && menu_rows[8] == "Log story flags and bosses here");
     CHECK(pad.first != nullptr && page_fn == nullptr);  // the pad only for the rematch point's prompt
+
+    // 0. Dev options off: "every boss" on landing is ignored, so a beaten boss stays beaten.
+    settings["dev"] = "false";
+    settings["rematch"] = "all";
+    poke<uint8_t>(STORY + 0x83, 2);
+    load_level(16);
+    CHECK(peek<uint8_t>(STORY + 0x83) == 2);
+    settings["rematch"] = "off";
+    settings["dev"] = "true";
 
     // 1. Rematch off: landing on Snivelak with the boss beaten leaves him beaten.
     poke<uint8_t>(STORY + 0x83, 2);

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.16
+
+- Every setting is now under *Dev settings*, led by *Enable dev options* (off). While it is off the others are ignored: no landing resets, no auto-learning, no detailed log, so players can't turn them on by mistake. Rematches don't need them (the prompt, or Rematch boss now in OpenRAC's menu). The Rematch setting no longer lists removed planets.
+
 ## 0.5.15
 
 - Siberius's rematch point moved to tom's new spot (484.1, 227.8, 217.2).

@@ -5,7 +5,7 @@ lets you fight bosses you've already beaten, as often as you like. Press **`**, 
 tab, choose **Rematch boss now**, and the planet reloads with its boss waiting, with Ratchet dropped
 just before the fight where a start spot is known.
 
-## Boss status (0.5.12)
+## Boss status (0.5.16)
 
 | Planet | Boss | Status | Notes |
 |---|---|---|---|
@@ -60,8 +60,10 @@ Everything is in OpenRAC's menu: press **`**, open the **Encore** tab.
 - **Learn the boss just beaten**: choose it right after beating a boss the mod doesn't know yet.
 - **Log story flags and bosses here** writes the story flags that are set, this planet's object groups and its boss mobys to the log, to find what keeps a boss away.
 
-In the launcher's settings, **Rematch** picks planets whose boss comes back every time you land
-there (default: Off).
+Players don't need any setting. In the launcher, everything is under **Dev settings** and is
+ignored unless **Enable dev options** is on (it is off by default): **Rematch** (planets whose boss
+comes back every time you land there; it takes away their prompts), automatic learning, the
+learned and beaten lists, and the detailed log.
 
 Learned recipes use the same text as the Luau version's **Learned bosses** setting, so a line
 learned with either version works in both. To ship them to everyone, add the line to

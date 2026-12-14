@@ -223,7 +223,12 @@ void w8(gaddr a, std::uint8_t v) {
     if (in_ram(a)) mem().write<std::uint8_t>(a, v);
 }
 
-bool verbose() { return g.mod->setting<bool>("verbose"); }
+// The launcher's settings are all dev options, ignored unless "Enable dev options" is on: a
+// player can't turn on a landing reset, auto-learning or the detailed log by mistake (tom, 0.5.16).
+bool dev() { return g.mod->setting<bool>("dev"); }
+bool verbose() { return dev() && g.mod->setting<bool>("verbose"); }
+bool learning() { return dev() && g.mod->setting<bool>("learn"); }
+std::string rematch_setting() { return dev() ? g.mod->setting<std::string>("rematch") : std::string("off"); }
 
 void log(const std::string& text) { g.mod->info(text); }
 
@@ -240,7 +245,7 @@ int current_level() {
 }
 
 bool rematch_wanted(int level) {
-    const std::string choice = g.mod->setting<std::string>("rematch");
+    const std::string choice = rematch_setting();
     if (choice == "off") return false;
     if (choice == "all") return true;
     return choice == std::to_string(level);
@@ -467,7 +472,7 @@ void rematch_now(bool quick) {
     }
     // Take what this visit set before leaving, as the load would; a boss beaten moments ago
     // (before the learning delay) too, or his kill counter would keep him away.
-    if ((g.learn_pending || g.boss_seen_tick >= 0) && g.mod->setting<bool>("learn")) {
+    if ((g.learn_pending || g.boss_seen_tick >= 0) && learning()) {
         learn("before the rematch");
         g.learn_pending = false;
     }
@@ -885,7 +890,7 @@ void before_level_load(int resume) {
     const int level = current_level();
     if (level < 0 || level >= encore::kLevels) return;
 
-    if ((g.learn_pending || g.boss_seen_tick >= 0) && g.have_arrival && g.mod->setting<bool>("learn")) {
+    if ((g.learn_pending || g.boss_seen_tick >= 0) && g.have_arrival && learning()) {
         learn("on leaving");
     }
 
@@ -958,7 +963,7 @@ void before_record_death(gaddr moby) {
     if (moby == 0 || !in_ram(moby, kMobySize) || g.boss_seen_tick < 0 || g.learn_pending) return;
     const Boss* boss = boss_of(current_level(), mem().read<std::uint16_t>(moby + kMobyClass));
     if (boss == nullptr || boss->number == g.learn_boss) return;
-    if (g.mod->setting<bool>("learn")) {
+    if (learning()) {
         learn("before the next boss");
         g.learn_pending = true;
     }
@@ -1088,7 +1093,7 @@ void on_frame() {
     }
 
     if (g.boss_seen_tick >= 0 && !g.learn_pending && g.tick - g.boss_seen_tick >= kLearnDelay
-        && g.mod->setting<bool>("learn")) {
+        && learning()) {
         learn("boss beaten");
         g.learn_pending = true;
     }
@@ -1210,10 +1215,10 @@ void load(openrac::Mod& mod) {
     log(g_label_ready ? "rematch prompt in Oxanium" : "rematch prompt in the game's HUD font (no overlay images here)");
     add_developer_menu(mod);
 
-    log(std::string("ready on ") + g.disc->version + ": rematch '" + mod.setting<std::string>("rematch")
+    log(std::string("ready on ") + g.disc->version + ": dev options " + (dev() ? "on" : "off") + ", rematch '" + rematch_setting()
         + "', " + std::to_string(g.learned.size()) + " planets learned");
 }
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.5.15", load)
+OPENRAC_MOD_CPP("encore", "0.5.16", load)
