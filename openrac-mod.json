@@ -2,7 +2,7 @@
   "format": 2,
   "id": "encore",
   "name": "Encore: boss rematches",
-  "version": "0.5.12",
+  "version": "0.5.13",
   "author": "glawks",
   "description": "Fight Going Commando's bosses again, as often as you like. Open OpenRAC's menu (the ` key), go to the Encore tab and choose Rematch boss now: the planet reloads with its boss waiting, and Ratchet is put just before the fight. Built in: both Oozla Swamp Monsters, Endako, Siberius's thief and Snivelak. Once a boss is beaten, a prompt by his arena offers the rematch too. Other bosses are learned once when beaten.",
   "license": "GPL-3.0-or-later",
@@ -51,27 +51,11 @@
           "name": "Siberius"
         },
         {
-          "value": "9",
-          "name": "Dobbo"
-        },
-        {
           "value": "16",
           "name": "Snivelak"
-        },
-        {
-          "value": "23",
-          "name": "Damosel Orbit (Mothership)"
-        },
-        {
-          "value": "19",
-          "name": "Grelbin"
-        },
-        {
-          "value": "20",
-          "name": "Yeedil"
         }
       ],
-      "description": "Planets whose boss comes back every time you land there. Rematch boss now, in OpenRAC's menu, works on any planet whatever this says.",
+      "description": "Planets whose boss comes back every time you land there. Leave it Off to use the rematch prompts: a landing reset brings the boss back, so his prompt and glow go away. Rematch boss now, in OpenRAC's menu, works on any planet whatever this says.",
       "multiplayer": "host"
     },
     {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.13
+
+- The Rematch setting no longer lists Dobbo, Damosel Orbit, Grelbin or Yeedil, and says to leave it Off for the prompts (a landing reset brings the boss back, so his prompt goes).
+
 ## 0.5.12
 
 - Siberius's rematch point built in (tom's), and her prompt reads "fight the Thief again".
