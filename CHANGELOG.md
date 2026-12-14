@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.12
+
+- Siberius's rematch point built in (tom's), and her prompt reads "fight the Thief again".
+
 ## 0.5.11
 
 - The glow's model is now in the release: it lives in the manifest's `assets` folder, the only extra folder OpenRAC's packager keeps (0.5.9 and 0.5.10 zips left `glow.glb` out, so no glow was drawn).

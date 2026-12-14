@@ -5,7 +5,7 @@ lets you fight bosses you've already beaten, as often as you like. Press **`**, 
 tab, choose **Rematch boss now**, and the planet reloads with its boss waiting, with Ratchet dropped
 just before the fight where a start spot is known.
 
-## Boss status (0.5.9)
+## Boss status (0.5.12)
 
 | Planet | Boss | Status | Notes |
 |---|---|---|---|
