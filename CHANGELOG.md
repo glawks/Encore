@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.19
+
+- Fixed a crash on Quick rematch with the NTSC v2.00 (Greatest Hits) disc, and the same wrong memory on PAL: the killed lists and checkpoint were read and written at NTSC v1.01's addresses. They now use each release's own (from OpenRAC's version map): v2.00 0x210CF0 / 0x211960, PAL 0x210D70 / 0x2119E0.
+
 ## 0.5.18
 
 - Endako's rematch point built in (tom's): every built-in boss now has one.
