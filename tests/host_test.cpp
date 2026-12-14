@@ -41,6 +41,9 @@ static openrac_moby_update_fn gate = nullptr;
 static openrac_ui_fn page_fn = nullptr;
 static void* page_user = nullptr;
 static std::string hud_line;
+static int props_made = 0, props_shown = 0;
+static std::map<int, bool> prop_visible;
+static float glow_tint[4];
 static int button_kind = OPENRAC_BUTTONS_PLAYSTATION;
 static std::string pause_label, notice_text, last_question;
 static int travelled = -2, phase = OPENRAC_PLAY_PLAYING;
@@ -186,6 +189,15 @@ int main(int argc, char** argv) {
         std::snprintf(out, n, "%s", button_kind == OPENRAC_BUTTONS_LETTERS ? "X" : OPENRAC_UI_SQUARE);
         return button_kind;
     };
+    api.prop_create = [](openrac_mod*, const char* mesh) { CHECK(std::string(mesh) == "glow.glb"); prop_visible[props_made] = false; return props_made++; };
+    api.prop_pose = [](openrac_mod*, int, const openrac_prop_pose* p) { std::copy(p->tint, p->tint + 4, glow_tint); return OPENRAC_HOOK_OK; };
+    api.prop_hide = [](openrac_mod*, int id, int hidden) {
+        prop_visible[id] = !hidden;
+        props_shown = 0;
+        for (auto& [i, v] : prop_visible) props_shown += v ? 1 : 0;
+        return OPENRAC_HOOK_OK;
+    };
+    api.prop_remove = [](openrac_mod*, int id) { prop_visible.erase(id); return OPENRAC_HOOK_OK; };
     // No overlay images here: the prompt falls back to the game's HUD text.
     api.overlay_image_create = [](openrac_mod*, const openrac_overlay_image*) { return 0; };
     api.overlay_image_destroy = [](openrac_mod*, int) { return OPENRAC_HOOK_OK; };
@@ -508,6 +520,8 @@ int main(int argc, char** argv) {
         phase = OPENRAC_PLAY_PLAYING;
         travelled = -2;
         poke<uint8_t>(STORY + 0x83, 0);
+        auto new_level = [] { ++loads; prop_visible.clear(); props_shown = 0; };  // props go with a level
+        new_level();
         load_level(16);
         hero_at[0] = 100.0f; hero_at[1] = 200.0f; hero_at[2] = 30.0f;
         menu(8);
@@ -533,12 +547,16 @@ int main(int argc, char** argv) {
         report[1] = 0x7F;  // Square down
         pad.first(pad.second, 0, report, sizeof report);
         CHECK(report[1] == 0xFF);  // the game does not see it
+        CHECK(props_shown == 3 && glow_tint[0] == 1.0f && glow_tint[2] < 0.5f);  // the yellow glow
         tick();
-        CHECK(travelled == 16 && hud_line.empty());
-        load_level(16);
+        // The fast refight: no travel, the level made again in place.
+        CHECK(travelled == -2 && hud_line.empty() && peek<uint8_t>(0x189E20 + 0x22C1) == 1);
+        poke<uint8_t>(0x189E20 + 0x22C1, 0);
+        new_level();
+        load_level(16, 1);
         CHECK(peek<uint8_t>(STORY + 0x83) == 0);
         tick();
-        CHECK(hud_line.empty());  // back for the rematch: no prompt
+        CHECK(hud_line.empty() && props_shown == 0);  // back for the rematch: no prompt, no glow
         menu(9);
         CHECK(settings["learned"].find("16:r") == std::string::npos);
     }
@@ -569,8 +587,10 @@ int main(int argc, char** argv) {
         report[1] = 0x7F;
         pad.first(pad.second, 0, report, sizeof report);
         tick();
-        CHECK(travelled == 1);
-        load_level(1);
+        CHECK(travelled == -2 && peek<uint8_t>(0x189E20 + 0x22C1) == 1);
+        poke<uint8_t>(0x189E20 + 0x22C1, 0);
+        ++loads;
+        load_level(1, 1);
         CHECK(settings["beaten"].empty());
         tick();
         CHECK(hud_line.empty());

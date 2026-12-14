@@ -12,7 +12,9 @@
 //   3. Rematch now (OpenRAC's menu, the ` key: the Encore tab): arms
 //      the planet you are on and reloads it at once with play_travel.
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <map>
 #include <cstdlib>
 #include <cmath>
 #include <cstdint>
@@ -672,6 +674,63 @@ void show_prompt(int level, int k) {
     g.mod->hud_text_set({line});
 }
 
+// ---- The glow at a rematch point: a yellow light where a beaten boss's prompt waits ----------
+// Three spheres of assets/glow.glb, one inside the other, tinted yellow and added to the frame
+// (fainter outward), breathing slowly. Props go with their level: made again after each load.
+constexpr int kGlowLayers = 3;
+constexpr float kGlowRadius[kGlowLayers] = {0.35f, 0.7f, 1.2f};
+constexpr float kGlowAlpha[kGlowLayers] = {0.55f, 0.25f, 0.10f};
+constexpr float kGlowLift = 0.9f;  // above the point (Ratchet's feet)
+
+struct Glow {
+    std::uint32_t loads = ~0u;
+    std::map<int, std::array<int, kGlowLayers>> props;  // by boss key
+    bool failed = false;
+} g_glow;
+
+void update_glow(int level, const openrac_play_status& status) {
+    if (!g.mod->has_props()) return;
+    if (status.loads != g_glow.loads) {  // a new level: the last one's props are gone
+        g_glow = Glow{};
+        g_glow.loads = status.loads;
+    }
+    if (level < 0 || level >= encore::kLevels || status.phase != OPENRAC_PLAY_PLAYING) return;
+    for (int b = 1; b <= bosses_on(level); ++b) {
+        const int k = encore::key(level, b - 1);
+        const encore::Start* pt = point_of(k);
+        auto it = g_glow.props.find(k);
+        const bool want = pt != nullptr && beaten(level, k);
+        if (!want) {
+            if (it != g_glow.props.end()) {
+                for (const int id : it->second) g.mod->prop_hide(id, true);
+            }
+            continue;
+        }
+        if (it == g_glow.props.end()) {
+            if (g_glow.failed) continue;
+            std::array<int, kGlowLayers> ids{};
+            for (int i = 0; i < kGlowLayers; ++i) ids[i] = g.mod->prop_create("glow.glb");
+            if (std::any_of(ids.begin(), ids.end(), [](int id) { return id < 0; })) {
+                for (const int id : ids) {
+                    if (id >= 0) g.mod->prop_remove(id);
+                }
+                g_glow.failed = true;  // once a level: no room, or no mesh
+                log("the rematch point's glow could not be made here");
+                continue;
+            }
+            it = g_glow.props.emplace(k, ids).first;
+        }
+        const float breathe = 1.0f + 0.08f * std::sin(static_cast<float>(g.tick) * 0.07f);
+        for (int i = 0; i < kGlowLayers; ++i) {
+            const float s = kGlowRadius[i] * breathe;
+            const float m[16] = {s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, pt->x, pt->y, pt->z + kGlowLift, 1};
+            const float tint[4] = {1.0f, 0.82f, 0.2f, kGlowAlpha[i]};
+            g.mod->prop_pose(it->second[i], m, tint, OPENRAC_PROP_ADD);
+            g.mod->prop_hide(it->second[i], false);
+        }
+    }
+}
+
 // Each tick: the prompt of the beaten boss whose point Ratchet stands at, if any.
 void update_prompt() {
     const int level = current_level();
@@ -692,8 +751,9 @@ void update_prompt() {
     if (g_prompt_pressed.exchange(false) && found >= 0) {
         g.chosen[level] = encore::key_boss(found) + 1;
         show_prompt(level, -1);
-        rematch_now(false);
+        rematch_now(true);  // the fast refight: the planet made again in place, no flight in
     }
+    update_glow(level, status);
 }
 
 // The pad's report, before the game reads it: while the prompt is up its button is the rematch's,
@@ -1140,4 +1200,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.5.8", load)
+OPENRAC_MOD_CPP("encore", "0.5.9", load)

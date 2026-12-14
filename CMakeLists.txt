@@ -36,6 +36,9 @@ target_include_directories(encore PRIVATE "${FONT_DIR}")
 get_target_property(encore_package encore OPENRAC_MOD_PACKAGE_DIR)
 if(encore_package)
   configure_file("${FONT_DIR}/oxanium-OFL.txt" "${encore_package}/LICENSE.Oxanium-OFL.txt" COPYONLY)
+  # The rematch point's glow (tools/make_glow.py writes them).
+  configure_file("${CMAKE_CURRENT_SOURCE_DIR}/assets/glow.glb" "${encore_package}/glow.glb" COPYONLY)
+  configure_file("${CMAKE_CURRENT_SOURCE_DIR}/assets/glow.png" "${encore_package}/glow.png" COPYONLY)
   configure_file("${CMAKE_CURRENT_SOURCE_DIR}/THIRD_PARTY_NOTICES.md" "${encore_package}/THIRD_PARTY_NOTICES.md" COPYONLY)
 endif()
 

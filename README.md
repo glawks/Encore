@@ -5,7 +5,7 @@ lets you fight bosses you've already beaten, as often as you like. Press **`**, 
 tab, choose **Rematch boss now**, and the planet reloads with its boss waiting, with Ratchet dropped
 just before the fight where a start spot is known.
 
-## Boss status (0.5.8)
+## Boss status (0.5.9)
 
 | Planet | Boss | Status | Notes |
 |---|---|---|---|
@@ -53,7 +53,8 @@ Everything is in OpenRAC's menu: press **`**, open the **Encore** tab.
 - **Clear rematch start** goes back to the planet's normal landing spot.
 - **Set rematch point here (prompt)** marks a spot, like a vendor: once that boss is beaten, standing
   there shows *Press Square to fight him again* in Oxanium (Square, X or your bound key, as
-  OpenRAC sees your controller), and pressing it is Rematch boss now for him. The prompt only
+  OpenRAC sees your controller), and pressing it starts the fast refight (Quick rematch) for him. A
+  yellow glow marks the spot while he is beaten. The prompt only
   shows while he is beaten: Encore remembers the bosses it saw die (the *Beaten bosses* setting). **Clear rematch point** removes it. Saved as `r<x>/<y>/<z>` in the
   boss's recipe.
 - **Learn the boss just beaten**: choose it right after beating a boss the mod doesn't know yet.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.9
+
+- A yellow glow marks a rematch point while its boss is beaten (a soft sphere of light, breathing slowly; `assets/glow.glb`, made by `tools/make_glow.py`).
+- The prompt's button now starts the fast refight (the planet made again in place, as Quick rematch does) instead of reloading the planet.
+
 ## 0.5.8
 
 - The rematch prompt only shows for a boss that is really beaten: Encore now remembers the bosses it sees die (the *Beaten bosses* setting) and forgets one when his rematch resets him. Oozla's flags that are set on the way to the fight no longer count. For saves from before Encore, Swamp Monster I and II and Snivelak are read from their own flags; other bosses get the prompt after the next win.
