@@ -1,5 +1,75 @@
 # Changelog
 
+## 0.5.17
+
+- Snivelak's rematch point built in (tom's).
+
+## 0.5.16
+
+- Every setting is now under *Dev settings*, led by *Enable dev options* (off). While it is off the others are ignored: no landing resets, no auto-learning, no detailed log, so players can't turn them on by mistake. Rematches don't need them (the prompt, or Rematch boss now in OpenRAC's menu). The Rematch setting no longer lists removed planets.
+
+## 0.5.15
+
+- Siberius's rematch point moved to tom's new spot (484.1, 227.8, 217.2).
+
+## 0.5.14
+
+- The glow is softer and smaller: eight faint layers that build to a bright core (about 1.1 units across) instead of three bold ones with hard rings.
+
+## 0.5.13
+
+- The Rematch setting no longer lists Dobbo, Damosel Orbit, Grelbin or Yeedil, and says to leave it Off for the prompts (a landing reset brings the boss back, so his prompt goes).
+
+## 0.5.12
+
+- Siberius's rematch point built in (tom's), and her prompt reads "fight the Thief again".
+
+## 0.5.11
+
+- The glow's model is now in the release: it lives in the manifest's `assets` folder, the only extra folder OpenRAC's packager keeps (0.5.9 and 0.5.10 zips left `glow.glb` out, so no glow was drawn).
+
+## 0.5.10
+
+- The glow logs what it does (made where, or why not), to find why it didn't show in game.
+
+## 0.5.9
+
+- A yellow glow marks a rematch point while its boss is beaten (a soft sphere of light, breathing slowly; `assets/glow.glb`, made by `tools/make_glow.py`).
+- The prompt's button now starts the fast refight (the planet made again in place, as Quick rematch does) instead of reloading the planet.
+
+## 0.5.8
+
+- The rematch prompt only shows for a boss that is really beaten: Encore now remembers the bosses it sees die (the *Beaten bosses* setting) and forgets one when his rematch resets him. Oozla's flags that are set on the way to the fight no longer count. For saves from before Encore, Swamp Monster I and II and Snivelak are read from their own flags; other bosses get the prompt after the next win.
+
+## 0.5.7
+
+- The rematch prompt is drawn in Oxanium through OpenRAC's overlay (the font atlas is made at build time, as in Expanded Quick Select), with the button written out: "Square", "X" or your bound key. Where OpenRAC can't draw overlay images, it falls back to the game's HUD font.
+
+## 0.5.6
+
+- The rematch prompt's button shows now: "#" (the Square icon) on a PlayStation pad, the letter on an Xbox-style pad ("X"), the bound key on keyboard and mouse. The button token drew nothing in game.
+- Rematch points built in for Oozla's Swamp Monster I and II (tom's).
+
+## 0.5.5
+
+- Rematch points: set one per boss from the menu (*Set rematch point here*). Once he is beaten, standing there shows "Press Square to fight him again" (drawn as your device's button) and the button starts the rematch. No points are built in yet.
+
+## 0.5.4
+
+- Removed Dobbo's and Damosel Orbit's giant Clank fights (you can replay them in the game anyway) and Yeedil's Protopet, with the end screen's Timewarp relabel. Encore no longer touches those fights or that screen.
+
+## 0.5.3
+
+- Siberius thief rematch: Encore takes Tabora off the ship's map (and its "visited" mark) while you fight her, because the chase and the truck door stay shut while Tabora is unlocked. Tabora comes back as soon as she is beaten (without a second copy on the map) or when you leave Siberius.
+
+## 0.5.2
+
+- Rematch now also takes the boss's mobys and his groups' off the killed lists of the visit, as Quick rematch does: reloading the planet you are on kept them (Siberius's chase stayed done, the truck door shut).
+
+## 0.5.1
+
+- The Siberius thief is built in: she comes back even on a save that is past Siberius.
+
 ## 0.5.0 (first public release)
 
 - **Rematch boss now** in OpenRAC's Encore tab: reloads the planet with its boss back.

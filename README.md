@@ -5,19 +5,18 @@ lets you fight bosses you've already beaten, as often as you like. Press **`**, 
 tab, choose **Rematch boss now**, and the planet reloads with its boss waiting, with Ratchet dropped
 just before the fight where a start spot is known.
 
-## Boss status (0.5.0)
+## Boss status (0.5.16)
 
 | Planet | Boss | Status | Notes |
 |---|---|---|---|
-| Oozla | Swamp Monster I | **Works** (tested in game) | Built in, starts just before the fight |
-| Oozla | Swamp Monster II | **Works** (tested in game) | Built in. Pick him with *Next boss on this planet*. Starts inside the pipe past the Box Breaker door; the door and his Box Breaker are handled even if you own it |
+| Oozla | Swamp Monster I | **Works** (tested in game) | Built in, starts just before the fight; rematch prompt by the arena |
+| Oozla | Swamp Monster II | **Works** (tested in game) | Built in. Pick him with *Next boss on this planet*. Starts inside the pipe past the Box Breaker door; the door and his Box Breaker are handled even if you own it; rematch prompt built in |
 | Endako | Endako boss | **Works** (tested in game) | Built in, starts just before the fight |
 | Snivelak | Thug Leader's mech | **Works** (tested in game) | Built in, starts just before the fight |
-| Dobbo | First mech | **Works** (tested in game) | Built in, mostly a quick trip back: the fight is repeatable anyway. No start spot |
-| Yeedil | Protopet | **Works** (tested in game) | Built in. You land at the level start, next to the warp pad that takes you to his arena (the arena only loads through the pad, so Encore can't drop you inside it). After beating him, the end screen's Timewarp reads *Timewarp and fight the Protopet again* |
-| Damosel Orbit | Mothership | Built in, **untested** | Flags read from the game's code; not tried in game yet |
-| Siberius | Thief | **Not working yet** | On a save that's past Siberius she doesn't appear, even with the planet's objects reset. Probably a story flag; *Log story flags and bosses here* helps find it |
+| Siberius | Thief | **Works** (tested in game, 0.5.3) | Built in. Comes back even on a save past Siberius; Tabora leaves the ship's map during the fight and returns when she is beaten or you leave. Walk to her from the landing (no start spot: the chase is set up on the way) |
 | Maktar, Joba | Arena fights | Not covered | Use the arenas themselves |
+| Dobbo, Damosel Orbit | Giant Clank fights | Not covered | Repeatable in the game anyway |
+| Yeedil | Protopet | Not covered | |
 
 Other bosses Encore doesn't know yet can be learned: beat one with Encore running (or choose
 *Learn the boss just beaten*), and the recipe is saved in the `learned` setting. Share that line
@@ -52,21 +51,29 @@ Everything is in OpenRAC's menu: press **`**, open the **Encore** tab.
   `p<x>/<y>/<z>/<yaw>`, so it can be shared and baked into the built-in recipes too. Pick a spot
   before the arena, not inside it: some fights only start when you walk in.
 - **Clear rematch start** goes back to the planet's normal landing spot.
+- **Set rematch point here (prompt)** marks a spot, like a vendor: once that boss is beaten, standing
+  there shows *Press Square to fight him again* in Oxanium (Square, X or your bound key, as
+  OpenRAC sees your controller), and pressing it starts the fast refight (Quick rematch) for him. A
+  yellow glow marks the spot while he is beaten. The prompt only
+  shows while he is beaten: Encore remembers the bosses it saw die (the *Beaten bosses* setting). **Clear rematch point** removes it. Saved as `r<x>/<y>/<z>` in the
+  boss's recipe.
 - **Learn the boss just beaten**: choose it right after beating a boss the mod doesn't know yet.
 - **Log story flags and bosses here** writes the story flags that are set, this planet's object groups and its boss mobys to the log, to find what keeps a boss away.
 
-After the Protopet, the end screen's Timewarp choice reads **Timewarp and fight the Protopet again**:
-it takes you back to Yeedil's landing with the Protopet reset; take the warp pad there to fight him.
-Challenge mode is unchanged.
-
-In the launcher's settings, **Rematch** picks planets whose boss comes back every time you land
-there (default: Off).
+Players don't need any setting. In the launcher, everything is under **Dev settings** and is
+ignored unless **Enable dev options** is on (it is off by default): **Rematch** (planets whose boss
+comes back every time you land there; it takes away their prompts), automatic learning, the
+learned and beaten lists, and the detailed log.
 
 Learned recipes use the same text as the Luau version's **Learned bosses** setting, so a line
 learned with either version works in both. To ship them to everyone, add the line to
 `kBuiltinRecipes` in `src/encore.cpp`, after a `;`.
 
 ## Building
+
+The build needs Python 3 and internet access once: it makes the rematch prompt's Oxanium glyph
+atlas from Google Fonts (Pillow is fetched into a cache if it isn't installed). See
+THIRD_PARTY_NOTICES.md.
 
 On Windows, run `build.cmd`. On Linux or macOS, run `./build.sh`. Each one downloads the pinned SDK
 into `.sdk/`, builds, runs the tests, and leaves the mod's zip in `dist/`. They need Python 3,
@@ -83,7 +90,8 @@ python3 .sdk/openrac-mod-sdk-1.42.0/tools/package_mod.py build/package/encore -o
 
 Or pass `-DOPENRAC_SDK=<OpenRAC>/sdk` to build against an OpenRAC checkout.
 
-The build workflow (`.github/workflows/build.yml`, the SDK template's) builds and tests every push on
+The build workflow (`.github/workflows/build.yml`, the SDK template's) runs only for a version tag or when started
+by hand (Actions, build, Run workflow), not on pushes or pull requests. It builds and tests on
 Windows, Linux, macOS and Android, and attests each archive's build provenance. A `v<version>` tag
 publishes the archives and `SHA256SUMS` on that release, so players can install by pasting the
 repository's link in the launcher. Check a download with
@@ -94,7 +102,7 @@ repository's link in the launcher. Check a download with
 - `tests/test_recipes.cpp`: the recipe text (shared with the Luau version), merging, and learning.
 - `tests/host_test.cpp`: loads the built library into a fake OpenRAC with a pretend game memory and
   moby table. It covers Rematch now and Learn from OpenRAC's menu, the Endako and Oozla group resets
-  on a boss's first update only, classes and planets that aren't touched, learning a Yeedil boss
+  on a boss's first update only, classes and planets that aren't touched, learning the Endako boss
   and rematching him, reloads after a death, and refusing while a level loads.
 
 The bosses marked tested in the table were checked by hand in the real game.

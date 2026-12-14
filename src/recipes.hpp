@@ -41,8 +41,9 @@ struct Recipe {
     std::map<int, std::uint8_t> groups;
     std::set<int> counts;
     Start start;
+    Start point;  // the rematch point: where the prompt to fight him again shows (no yaw)
 
-    bool empty() const { return story.empty() && groups.empty() && counts.empty() && !start.set; }
+    bool empty() const { return story.empty() && groups.empty() && counts.empty() && !start.set && !point.set; }
 };
 
 // Recipes by key: a planet's level and which of its bosses (0 the first). Written "1" for Oozla's
@@ -113,6 +114,16 @@ inline Recipes parse(const std::string& text) {
                 }
                 continue;
             }
+            if (kind == 'r') {
+                Start pt;
+                char tail = 0;
+                if (std::sscanf(entry.c_str() + 1, "%f/%f/%f%c", &pt.x, &pt.y, &pt.z, &tail) == 3
+                    && std::isfinite(pt.x) && std::isfinite(pt.y) && std::isfinite(pt.z)) {
+                    pt.set = true;
+                    recipe.point = pt;
+                }
+                continue;
+            }
             const std::size_t eq = entry.find('=');
             const long key = hex(entry.substr(1, eq == std::string::npos ? std::string::npos : eq - 1));
             const long value = eq == std::string::npos ? 0 : hex(entry.substr(eq + 1));
@@ -157,6 +168,11 @@ inline std::string serialize(const Recipes& recipes) {
                           recipe.start.z, recipe.start.yaw);
             add(pos);
         }
+        if (recipe.point.set) {
+            char pos[96];
+            std::snprintf(pos, sizeof pos, "r%.2f/%.2f/%.2f", recipe.point.x, recipe.point.y, recipe.point.z);
+            add(pos);
+        }
         if (entries.empty()) continue;
         if (!out.empty()) out += ';';
         out += std::to_string(key_level(k));
@@ -174,6 +190,10 @@ inline int merge(Recipe& into, const Recipe& from) {
     for (const int uid : from.counts) added += into.counts.insert(uid).second ? 1 : 0;
     if (from.start.set && !into.start.set) {
         into.start = from.start;
+        ++added;
+    }
+    if (from.point.set && !into.point.set) {
+        into.point = from.point;
         ++added;
     }
     return added;

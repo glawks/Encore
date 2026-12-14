@@ -32,7 +32,7 @@ constexpr uint32_t TABLE = 0x00800000;  // where the pretend moby table lives
 static std::vector<uint8_t> memory(32u << 20);
 static std::map<std::string, std::string> settings = {
     {"rematch", "off"}, {"learn", "true"}, {"learn_key", "F9"}, {"rematch_key", "F8"},
-    {"learned", ""}, {"verbose", "true"},
+    {"learned", ""}, {"verbose", "true"}, {"dev", "true"},
 };
 static std::map<std::string, void*> hooks;
 static std::vector<std::pair<openrac_frame_fn, void*>> frames;
@@ -40,6 +40,11 @@ static std::pair<openrac_pad_fn, void*> pad{};
 static openrac_moby_update_fn gate = nullptr;
 static openrac_ui_fn page_fn = nullptr;
 static void* page_user = nullptr;
+static std::string hud_line;
+static int props_made = 0, props_shown = 0;
+static std::map<int, bool> prop_visible;
+static float glow_tint[4];
+static int button_kind = OPENRAC_BUTTONS_PLAYSTATION;
 static std::string pause_label, notice_text, last_question;
 static int travelled = -2, phase = OPENRAC_PLAY_PLAYING;
 static openrac_input input_state{};
@@ -58,6 +63,8 @@ template <class T> static T peek(uint32_t a) { T v; std::memcpy(&v, &memory[a], 
 
 static int32_t level_load_original(int32_t, int32_t) { return 1; }
 static void record_death_original(uint32_t, int32_t, int32_t) {}
+static int unlocked = -1;
+static void planet_unlock_original(int32_t level) { unlocked = level; }
 // The game's texts: id 0x123 is the end screen's Timewarp choice, 0x7F10 the port's first slot.
 static constexpr uint32_t kTextAt = 0x300000, kSlotAt = 0x301000;
 static int32_t text_original(int32_t id) { return id == 0x7F10 ? int32_t(kSlotAt) : int32_t(kTextAt); }
@@ -133,6 +140,7 @@ int main(int argc, char** argv) {
         *original = n == "rac2.level.load"                       ? reinterpret_cast<void*>(&level_load_original)
                     : n == "rac2.moby.box_breaker_pickup.update" ? reinterpret_cast<void*>(&pickup_original)
                     : n == "rac2.text.by_id"                     ? reinterpret_cast<void*>(&text_original)
+                    : n == "rac2.planet.unlock"                  ? reinterpret_cast<void*>(&planet_unlock_original)
                                                                  : reinterpret_cast<void*>(&record_death_original);
         return OPENRAC_HOOK_OK;
     };
@@ -176,6 +184,24 @@ int main(int argc, char** argv) {
         ++places;
         return OPENRAC_HOOK_OK;
     };
+    api.hud_text_set = [](openrac_mod*, const openrac_hud_text* l, int n) { hud_line = n > 0 && l ? l[0].text : ""; return OPENRAC_HOOK_OK; };
+    api.button_label = [](openrac_mod*, uint32_t, char* out, uint32_t n) {
+        std::snprintf(out, n, "%s", button_kind == OPENRAC_BUTTONS_LETTERS ? "X" : OPENRAC_UI_SQUARE);
+        return button_kind;
+    };
+    api.prop_create = [](openrac_mod*, const char* mesh) { CHECK(std::string(mesh) == "assets/glow.glb"); prop_visible[props_made] = false; return props_made++; };
+    api.prop_pose = [](openrac_mod*, int, const openrac_prop_pose* p) { std::copy(p->tint, p->tint + 4, glow_tint); return OPENRAC_HOOK_OK; };
+    api.prop_hide = [](openrac_mod*, int id, int hidden) {
+        prop_visible[id] = !hidden;
+        props_shown = 0;
+        for (auto& [i, v] : prop_visible) props_shown += v ? 1 : 0;
+        return OPENRAC_HOOK_OK;
+    };
+    api.prop_remove = [](openrac_mod*, int id) { prop_visible.erase(id); return OPENRAC_HOOK_OK; };
+    // No overlay images here: the prompt falls back to the game's HUD text.
+    api.overlay_image_create = [](openrac_mod*, const openrac_overlay_image*) { return 0; };
+    api.overlay_image_destroy = [](openrac_mod*, int) { return OPENRAC_HOOK_OK; };
+    api.on_overlay_phases = [](openrac_mod*, openrac_overlay_fn, void*, uint32_t) { return int(OPENRAC_HOOK_UNKNOWN); };
     api.hook_entry = [](const char*, const char*) { return reinterpret_cast<void*>(&text_original); };
     api.on_tick_boundary = [](openrac_mod*, openrac_tick_boundary_fn fn, void* u) { boundary = {fn, u}; return OPENRAC_HOOK_OK; };
 
@@ -183,11 +209,21 @@ int main(int argc, char** argv) {
     CHECK(load(&api, reinterpret_cast<openrac_mod*>(handle)) == 0);
     CHECK(hooks.count("rac2.level.load") && hooks.count("rac2.moby.record_death"));
     CHECK(gate != nullptr && boundary.first != nullptr);
-    CHECK(menu_rows.size() == 7 && menu_rows[0] == "Rematch boss now" && menu_rows[1] == "Next boss on this planet"
+    CHECK(menu_rows.size() == 9 && menu_rows[0] == "Rematch boss now" && menu_rows[1] == "Next boss on this planet"
           && menu_rows[2] == "Quick rematch (no reload, test)" && menu_rows[3] == "Set rematch start here"
-          && menu_rows[4] == "Clear rematch start" && menu_rows[5] == "Learn the boss just beaten"
-          && menu_rows[6] == "Log story flags and bosses here");
-    CHECK(pad.first == nullptr && page_fn == nullptr);  // no keys, pad combos or pause menu
+          && menu_rows[4] == "Clear rematch start" && menu_rows[5] == "Set rematch point here (prompt)"
+          && menu_rows[6] == "Clear rematch point" && menu_rows[7] == "Learn the boss just beaten"
+          && menu_rows[8] == "Log story flags and bosses here");
+    CHECK(pad.first != nullptr && page_fn == nullptr);  // the pad only for the rematch point's prompt
+
+    // 0. Dev options off: "every boss" on landing is ignored, so a beaten boss stays beaten.
+    settings["dev"] = "false";
+    settings["rematch"] = "all";
+    poke<uint8_t>(STORY + 0x83, 2);
+    load_level(16);
+    CHECK(peek<uint8_t>(STORY + 0x83) == 2);
+    settings["rematch"] = "off";
+    settings["dev"] = "true";
 
     // 1. Rematch off: landing on Snivelak with the boss beaten leaves him beaten.
     poke<uint8_t>(STORY + 0x83, 2);
@@ -238,26 +274,26 @@ int main(int argc, char** argv) {
     gate(nullptr, 9, OPENRAC_MOBY_BEFORE);
     CHECK(peek<uint8_t>(GROUPS + 1 * 16 + 4) == 0x03);
 
-    // 6. Learning: a Yeedil boss dies; 15 s later his flags are a recipe, kept in the setting.
-    load_level(20);
-    const uint32_t yb = place(12, 4509, 7, 0x41);
+    // 6. Learning: the Endako boss dies; 15 s later his flags are a recipe, kept in the setting.
+    load_level(3);
+    const uint32_t yb = place(12, 3210, 7, 0x41);
     poke<uint8_t>(STORY + 0x55, 1);
-    poke<uint8_t>(GROUPS + 20 * 16 + 7, 0x80);
-    poke<uint8_t>(COUNTS + 20 * 0x400 + 0x20, 0x10);  // uid 0x41's count
+    poke<uint8_t>(GROUPS + 3 * 16 + 7, 0x80);
+    poke<uint8_t>(COUNTS + 3 * 0x400 + 0x20, 0x10);  // uid 0x41's count
     reinterpret_cast<void (*)(uint32_t, int32_t, int32_t)>(hooks.at("rac2.moby.record_death"))(yb, 0, 0);
     tick(15 * 60 + 1);
     std::printf("  learned = %s\n", settings["learned"].c_str());
-    CHECK(settings["learned"] == "20:s55=00,g7=00,n41");
-    // Rematch now on Yeedil puts them back.
+    CHECK(settings["learned"] == "3:s55=00,g7=00,n41");
+    // Rematch now on Endako puts them back.
     menu(1);
-    CHECK(travelled == 20);
-    load_level(20);
-    CHECK(peek<uint8_t>(STORY + 0x55) == 0 && peek<uint8_t>(GROUPS + 20 * 16 + 7) == 0
-          && peek<uint8_t>(COUNTS + 20 * 0x400 + 0x20) == 0);
+    CHECK(travelled == 3);
+    load_level(3);
+    CHECK(peek<uint8_t>(STORY + 0x55) == 0 && peek<uint8_t>(GROUPS + 3 * 16 + 7) == 0
+          && peek<uint8_t>(COUNTS + 3 * 0x400 + 0x20) == 0);
 
     // 7. A reload after a death on the same planet keeps the boss as he is.
     poke<uint8_t>(STORY + 0x55, 1);
-    load_level(20, 1);
+    load_level(3, 1);
     CHECK(peek<uint8_t>(STORY + 0x55) == 1);
 
     // 8. Learn from the menu after an unknown boss on Dobbo: the visit's changes become a recipe.
@@ -332,7 +368,7 @@ int main(int argc, char** argv) {
     load_level(1);
     menu(4);
     CHECK(settings["learned"].find("1:p") == std::string::npos);
-    CHECK(settings["learned"].find("20:s55=00") != std::string::npos);
+    CHECK(settings["learned"].find("3:s55=00") != std::string::npos);
 
     // 11. Swamp Monster I beaten, Rematch now at once: his kill counter is learned and cleared.
     settings["learned"] = "";
@@ -452,38 +488,122 @@ int main(int argc, char** argv) {
     pickup(0x900000);
     CHECK(!pickup_removed && peek<uint8_t>(0x1A7AF8 + 50) == 1);
 
-    // 17. The Protopet beaten: the end screen's Timewarp reads as his rematch, and the timewarp's
-    // load of Yeedil brings him back with no Rematch now. Challenge mode (another level) does not.
-    phase = OPENRAC_PLAY_PLAYING;
-    travelled = -2;
-    load_level(20);
-    const char* game_text = "Congratulations!\x10" "Challenge Mode\n\x11" "Timewarp to before you defeated\nQwark.";
-    auto put_text = [&](const char* t) { for (size_t i = 0; i <= std::strlen(t); ++i) poke<uint8_t>(kTextAt + i, uint8_t(t[i])); };
-    auto get_text = [&]() { std::string r; for (uint32_t a = kTextAt; peek<uint8_t>(a) != 0; ++a) r += char(peek<uint8_t>(a)); return r; };
-    put_text(game_text);
-    auto text = reinterpret_cast<int32_t (*)(int32_t)>(hooks.at("rac2.text.by_id"));
-    text(0x123);
-    CHECK(get_text() == game_text);  // before the fight: the game's words
-    const uint32_t pp = place(12, 4509, 7, 0x41);
-    poke<uint8_t>(STORY + 0x55, 1);
-    reinterpret_cast<void (*)(uint32_t, int32_t, int32_t)>(hooks.at("rac2.moby.record_death"))(pp, 0, 0);
-    CHECK(uint32_t(text(0x123)) == kTextAt);
-    std::printf("  label = %s\n", get_text().c_str());
-    CHECK(get_text() == "Congratulations!\x10" "Challenge Mode\n\x11" "Timewarp and fight the Protopet again.");
-    load_level(20);  // the timewarp
-    CHECK(peek<uint8_t>(STORY + 0x55) == 0 && travelled == -2);
-    CHECK(get_text() == game_text);  // the game's words back
-    reinterpret_cast<void (*)(uint32_t, int32_t, int32_t)>(hooks.at("rac2.moby.record_death"))(pp, 0, 0);
-    poke<uint8_t>(STORY + 0x55, 1);
-    load_level(0);  // Challenge mode starts a new game elsewhere
-    load_level(20);
-    CHECK(peek<uint8_t>(STORY + 0x55) == 1);
-
     // 18. The log of story flags and bosses: Siberius with its boss in the moby table.
     load_level(7);
     place(20, 3679, 4, 0x55);
     menu(7);
     tick(1);
+
+    // 19. Siberius: the rematch takes Tabora off the ship's map; beating the thief puts it back
+    // without the game's own unlock (Tabora is still in the map's order list), and so does leaving.
+    {
+        constexpr uint32_t avail = 0x1A7BC8 + 8, visited = avail + 0x20;
+        auto unlock = reinterpret_cast<void (*)(int32_t)>(hooks.at("rac2.planet.unlock"));
+        poke<uint8_t>(avail, 1);
+        poke<uint8_t>(visited, 1);
+        load_level(7);
+        menu(1);
+        CHECK(travelled == 7);
+        load_level(7);
+        CHECK(peek<uint8_t>(avail) == 0 && peek<uint8_t>(visited) == 0);
+        unlocked = -1;
+        unlock(8);
+        CHECK(unlocked == -1 && peek<uint8_t>(avail) == 1 && peek<uint8_t>(visited) == 1);
+        unlock(8);
+        CHECK(unlocked == 8);  // not hidden any more: the game's own unlock runs
+        menu(1);
+        load_level(7);
+        CHECK(peek<uint8_t>(avail) == 0);
+        load_level(3);
+        CHECK(peek<uint8_t>(avail) == 1 && peek<uint8_t>(visited) == 1);
+        unlocked = -1;
+        unlock(9);
+        CHECK(unlocked == 9);
+    }
+
+    // 20. Rematch point: a prompt by Snivelak's arena once the Thug Leader is beaten; its button
+    // (Square, held back from the game) is Rematch now for him.
+    {
+        settings["learned"] = "";
+        tick();
+        phase = OPENRAC_PLAY_PLAYING;
+        travelled = -2;
+        poke<uint8_t>(STORY + 0x83, 0);
+        auto new_level = [] { ++loads; prop_visible.clear(); props_shown = 0; };  // props go with a level
+        new_level();
+        load_level(16);
+        hero_at[0] = 100.0f; hero_at[1] = 200.0f; hero_at[2] = 30.0f;
+        menu(8);
+        CHECK(settings["learned"].find("16:r100.00/200.00/30.00") != std::string::npos);
+        tick();
+        CHECK(hud_line.empty());  // not beaten: no prompt
+        poke<uint8_t>(STORY + 0x83, 2);
+        tick();
+        std::printf("  hud = %s\n", hud_line.c_str());
+        CHECK(hud_line == "Press # to fight Thug Leader again");
+        button_kind = OPENRAC_BUTTONS_LETTERS;
+        tick();
+        CHECK(hud_line == "Press X to fight Thug Leader again");  // an Xbox pad
+        button_kind = OPENRAC_BUTTONS_PLAYSTATION;
+        hero_at[0] = 110.0f;
+        tick();
+        CHECK(hud_line.empty());  // walked away
+        hero_at[0] = 101.0f;
+        tick();
+        CHECK(!hud_line.empty());
+        uint8_t report[18];
+        std::memset(report, 0xFF, sizeof report);
+        report[1] = 0x7F;  // Square down
+        pad.first(pad.second, 0, report, sizeof report);
+        CHECK(report[1] == 0xFF);  // the game does not see it
+        CHECK(props_shown == 8 && glow_tint[0] == 1.0f && glow_tint[2] < 0.5f);  // the yellow glow
+        tick();
+        // The fast refight: no travel, the level made again in place.
+        CHECK(travelled == -2 && hud_line.empty() && peek<uint8_t>(0x189E20 + 0x22C1) == 1);
+        poke<uint8_t>(0x189E20 + 0x22C1, 0);
+        new_level();
+        load_level(16, 1);
+        CHECK(peek<uint8_t>(STORY + 0x83) == 0);
+        tick();
+        CHECK(hud_line.empty() && props_shown == 0);  // back for the rematch: no prompt, no glow
+        menu(9);
+        CHECK(settings["learned"].find("16:r") == std::string::npos);
+    }
+
+    // 21. The prompt is for beaten bosses only: Oozla's flags set on the way (group 12, group 0)
+    // don't count; Encore remembers the kill, and the rematch forgets it.
+    {
+        settings["rematch"] = "all";  // landing resets both Swamp Monsters: Encore forgets their kills
+        load_level(1);
+        settings["rematch"] = "off";
+        CHECK(settings["beaten"].find("1,") == std::string::npos && settings["beaten"] != "1");
+        travelled = -2;
+        poke<uint8_t>(GROUPS + 1 * 16 + 8, 0x00);
+        poke<uint8_t>(GROUPS + 1 * 16 + 12, 0xBF);
+        poke<uint8_t>(GROUPS + 1 * 16 + 0, 0x80);
+        poke<uint8_t>(GROUPS + 1 * 16 + 3, 0x03);
+        hero_at[0] = 272.35f; hero_at[1] = 543.47f; hero_at[2] = 109.0f;  // Swamp Monster I's built-in point
+        tick();
+        CHECK(hud_line.empty());
+        const uint32_t m1 = place(30, 2701, 8, 0xe4);
+        reinterpret_cast<void (*)(uint32_t, int32_t, int32_t)>(hooks.at("rac2.moby.record_death"))(m1, 0, 0);
+        tick();
+        std::printf("  hud = %s, beaten = %s\n", hud_line.c_str(), settings["beaten"].c_str());
+        CHECK(hud_line == "Press # to fight Swamp Monster I again" && settings["beaten"] == "1");
+        uint8_t report[18];
+        std::memset(report, 0xFF, sizeof report);
+        pad.first(pad.second, 0, report, sizeof report);  // released since the last press
+        report[1] = 0x7F;
+        pad.first(pad.second, 0, report, sizeof report);
+        tick();
+        CHECK(travelled == -2 && peek<uint8_t>(0x189E20 + 0x22C1) == 1);
+        poke<uint8_t>(0x189E20 + 0x22C1, 0);
+        ++loads;
+        load_level(1, 1);
+        CHECK(settings["beaten"].empty());
+        tick();
+        CHECK(hud_line.empty());
+    }
 
     // 16. Not while loading.
     travelled = -2;

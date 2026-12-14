@@ -2,9 +2,9 @@
   "format": 2,
   "id": "encore",
   "name": "Encore: boss rematches",
-  "version": "0.5.0",
+  "version": "0.5.17",
   "author": "glawks",
-  "description": "Fight Going Commando's bosses again, as often as you like. Open OpenRAC's menu (the ` key), go to the Encore tab and choose Rematch boss now: the planet reloads with its boss waiting, and Ratchet is put just before the fight. Built in: both Oozla Swamp Monsters, Endako, Snivelak, Dobbo, the Protopet (Yeedil) and the Mothership. Other bosses are learned once when beaten.",
+  "description": "Fight Going Commando's bosses again, as often as you like. Open OpenRAC's menu (the ` key), go to the Encore tab and choose Rematch boss now: the planet reloads with its boss waiting, and Ratchet is put just before the fight. Built in: both Oozla Swamp Monsters, Endako, Siberius's thief and Snivelak. Once a boss is beaten, a prompt by his arena offers the rematch too. Other bosses are learned once when beaten.",
   "license": "GPL-3.0-or-later",
   "api": "1.15",
   "multiplayer": "gameplay",
@@ -15,19 +15,29 @@
       "ntsc2"
     ]
   },
+  "assets": "assets",
   "hooks": [
     "rac2.level.load",
     "rac2.moby.record_death",
     "rac2.moby.box_breaker_pickup.update",
-    "rac2.text.by_id"
+    "rac2.planet.unlock"
   ],
   "settings": [
+    {
+      "key": "dev",
+      "name": "Enable dev options",
+      "type": "bool",
+      "default": false,
+      "section": "Dev settings",
+      "description": "For Encore's development only: players don't need anything here. While this is off, every setting below is ignored (no landing resets, no auto-learning, no detailed log). Rematches work without it: the prompt by a beaten boss's arena, or Rematch boss now in OpenRAC's menu.",
+      "multiplayer": "own"
+    },
     {
       "key": "rematch",
       "name": "Rematch",
       "type": "choice",
       "default": "off",
-      "section": "Rematch",
+      "section": "Dev settings",
       "choices": [
         {
           "value": "off",
@@ -50,27 +60,11 @@
           "name": "Siberius"
         },
         {
-          "value": "9",
-          "name": "Dobbo"
-        },
-        {
           "value": "16",
           "name": "Snivelak"
-        },
-        {
-          "value": "23",
-          "name": "Damosel Orbit (Mothership)"
-        },
-        {
-          "value": "19",
-          "name": "Grelbin"
-        },
-        {
-          "value": "20",
-          "name": "Yeedil"
         }
       ],
-      "description": "Planets whose boss comes back every time you land there. Rematch boss now, in OpenRAC's menu, works on any planet whatever this says.",
+      "description": "Dev option, ignored unless Enable dev options is on. Planets whose boss comes back every time you land there. Leave it Off to use the rematch prompts: a landing reset brings the boss back, so his prompt and glow go away. Rematch boss now, in OpenRAC's menu, works on any planet whatever this says.",
       "multiplayer": "host"
     },
     {
@@ -78,8 +72,8 @@
       "name": "Learn bosses automatically",
       "type": "bool",
       "default": true,
-      "section": "Learning",
-      "description": "When you beat a boss the mod recognises, it notes which progress flags the win set, so it can undo them next time. For other bosses, choose Learn the boss just beaten in OpenRAC's menu right after the win.",
+      "section": "Dev settings",
+      "description": "Dev option, ignored unless Enable dev options is on. When you beat a boss the mod recognises, it notes which progress flags the win set, so it can undo them next time. For other bosses, choose Learn the boss just beaten in OpenRAC's menu right after the win.",
       "multiplayer": "own"
     },
     {
@@ -88,8 +82,18 @@
       "type": "string",
       "default": "",
       "max_length": 4000,
-      "section": "Learning",
-      "description": "Filled in by the mod: the flags it learned, per planet. Clear it to forget them. Share it to give a friend your bosses.",
+      "section": "Dev settings",
+      "description": "Dev option, ignored unless Enable dev options is on. Filled in by the mod: the flags it learned, per planet. Clear it to forget them. Share it to give a friend your bosses.",
+      "multiplayer": "own"
+    },
+    {
+      "key": "beaten",
+      "name": "Beaten bosses",
+      "type": "string",
+      "default": "",
+      "max_length": 400,
+      "section": "Dev settings",
+      "description": "Dev option, ignored unless Enable dev options is on. Filled in by the mod: the bosses it saw beaten (planet, or planet.boss), for the rematch prompt. A rematch takes his off again.",
       "multiplayer": "own"
     },
     {
@@ -97,8 +101,8 @@
       "name": "Detailed log",
       "type": "bool",
       "default": false,
-      "section": "Learning",
-      "description": "Writes every flag read and reset into the game's log. Useful for reporting a boss that does not come back.",
+      "section": "Dev settings",
+      "description": "Dev option, ignored unless Enable dev options is on. Writes every flag read and reset into the game's log. Useful for reporting a boss that does not come back.",
       "multiplayer": "own"
     }
   ]
