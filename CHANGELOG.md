@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.14
+
+- The glow is softer and smaller: eight faint layers that build to a bright core (about 1.1 units across) instead of three bold ones with hard rings.
+
 ## 0.5.13
 
 - The Rematch setting no longer lists Dobbo, Damosel Orbit, Grelbin or Yeedil, and says to leave it Off for the prompts (a landing reset brings the boss back, so his prompt goes).

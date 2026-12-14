@@ -675,12 +675,14 @@ void show_prompt(int level, int k) {
 }
 
 // ---- The glow at a rematch point: a yellow light where a beaten boss's prompt waits ----------
-// Three spheres of assets/glow.glb, one inside the other, tinted yellow and added to the frame
-// (fainter outward), breathing slowly. Props go with their level: made again after each load.
-constexpr int kGlowLayers = 3;
-constexpr float kGlowRadius[kGlowLayers] = {0.35f, 0.7f, 1.2f};
-constexpr float kGlowAlpha[kGlowLayers] = {0.55f, 0.25f, 0.10f};
-constexpr float kGlowLift = 0.9f;  // above the point (Ratchet's feet)
+// Eight spheres of assets/glow.glb, one inside the other, tinted yellow and added to the frame,
+// breathing slowly. Each adds only a little, so where they overlap the light builds up to a bright
+// core and the edge of each is faint: a soft ball (three bold layers showed hard rings, 0.5.12).
+// Props go with their level: made again after each load.
+constexpr int kGlowLayers = 8;
+constexpr float kGlowRadius[kGlowLayers] = {0.06f, 0.10f, 0.15f, 0.21f, 0.28f, 0.36f, 0.45f, 0.55f};
+constexpr float kGlowAlpha[kGlowLayers] = {0.16f, 0.14f, 0.12f, 0.10f, 0.08f, 0.06f, 0.045f, 0.03f};
+constexpr float kGlowLift = 0.7f;  // above the point (Ratchet's feet)
 
 struct Glow {
     std::uint32_t loads = ~0u;
@@ -727,8 +729,8 @@ void update_glow(int level, const openrac_play_status& status) {
             }
             it = g_glow.props.emplace(k, ids).first;
             char line[160];
-            std::snprintf(line, sizeof line, "%s: glow at %s's rematch point (%.1f, %.1f, %.1f), props %d %d %d",
-                          level_name(level), boss_name(level, b), pt->x, pt->y, pt->z + kGlowLift, ids[0], ids[1], ids[2]);
+            std::snprintf(line, sizeof line, "%s: glow at %s's rematch point (%.1f, %.1f, %.1f), props %d to %d",
+                          level_name(level), boss_name(level, b), pt->x, pt->y, pt->z + kGlowLift, ids[0], ids[kGlowLayers - 1]);
             log(line);
         }
         const float breathe = 1.0f + 0.08f * std::sin(static_cast<float>(g.tick) * 0.07f);
@@ -1214,4 +1216,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.5.13", load)
+OPENRAC_MOD_CPP("encore", "0.5.14", load)

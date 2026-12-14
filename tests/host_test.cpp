@@ -547,7 +547,7 @@ int main(int argc, char** argv) {
         report[1] = 0x7F;  // Square down
         pad.first(pad.second, 0, report, sizeof report);
         CHECK(report[1] == 0xFF);  // the game does not see it
-        CHECK(props_shown == 3 && glow_tint[0] == 1.0f && glow_tint[2] < 0.5f);  // the yellow glow
+        CHECK(props_shown == 8 && glow_tint[0] == 1.0f && glow_tint[2] < 0.5f);  // the yellow glow
         tick();
         // The fast refight: no travel, the level made again in place.
         CHECK(travelled == -2 && hud_line.empty() && peek<uint8_t>(0x189E20 + 0x22C1) == 1);
