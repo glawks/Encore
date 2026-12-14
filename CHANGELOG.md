@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.15
+
+- Siberius's rematch point moved to tom's new spot (484.1, 227.8, 217.2).
+
 ## 0.5.14
 
 - The glow is softer and smaller: eight faint layers that build to a bright core (about 1.1 units across) instead of three bold ones with hard rings.
