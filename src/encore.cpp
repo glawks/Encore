@@ -686,10 +686,16 @@ struct Glow {
     std::uint32_t loads = ~0u;
     std::map<int, std::array<int, kGlowLayers>> props;  // by boss key
     bool failed = false;
+    bool pose_warned = false;
 } g_glow;
 
 void update_glow(int level, const openrac_play_status& status) {
-    if (!g.mod->has_props()) return;
+    if (!g.mod->has_props()) {
+        static bool said = false;
+        if (!said) log("no glow: this OpenRAC has no props");
+        said = true;
+        return;
+    }
     if (status.loads != g_glow.loads) {  // a new level: the last one's props are gone
         g_glow = Glow{};
         g_glow.loads = status.loads;
@@ -715,17 +721,25 @@ void update_glow(int level, const openrac_play_status& status) {
                     if (id >= 0) g.mod->prop_remove(id);
                 }
                 g_glow.failed = true;  // once a level: no room, or no mesh
-                log("the rematch point's glow could not be made here");
+                log("the rematch point's glow could not be made here (prop_create(\"glow.glb\") answered "
+                    + std::to_string(ids[0]) + "; is glow.glb beside the library in the mod's folder?)");
                 continue;
             }
             it = g_glow.props.emplace(k, ids).first;
+            char line[160];
+            std::snprintf(line, sizeof line, "%s: glow at %s's rematch point (%.1f, %.1f, %.1f), props %d %d %d",
+                          level_name(level), boss_name(level, b), pt->x, pt->y, pt->z + kGlowLift, ids[0], ids[1], ids[2]);
+            log(line);
         }
         const float breathe = 1.0f + 0.08f * std::sin(static_cast<float>(g.tick) * 0.07f);
         for (int i = 0; i < kGlowLayers; ++i) {
             const float s = kGlowRadius[i] * breathe;
             const float m[16] = {s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, pt->x, pt->y, pt->z + kGlowLift, 1};
             const float tint[4] = {1.0f, 0.82f, 0.2f, kGlowAlpha[i]};
-            g.mod->prop_pose(it->second[i], m, tint, OPENRAC_PROP_ADD);
+            if (!g.mod->prop_pose(it->second[i], m, tint, OPENRAC_PROP_ADD) && !g_glow.pose_warned) {
+                g_glow.pose_warned = true;
+                log("the glow's prop_pose was refused");
+            }
             g.mod->prop_hide(it->second[i], false);
         }
     }
@@ -1200,4 +1214,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.5.9", load)
+OPENRAC_MOD_CPP("encore", "0.5.10", load)

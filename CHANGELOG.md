@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.10
+
+- The glow logs what it does (made where, or why not), to find why it didn't show in game.
+
 ## 0.5.9
 
 - A yellow glow marks a rematch point while its boss is beaten (a soft sphere of light, breathing slowly; `assets/glow.glb`, made by `tools/make_glow.py`).
