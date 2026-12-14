@@ -189,7 +189,7 @@ int main(int argc, char** argv) {
         std::snprintf(out, n, "%s", button_kind == OPENRAC_BUTTONS_LETTERS ? "X" : OPENRAC_UI_SQUARE);
         return button_kind;
     };
-    api.prop_create = [](openrac_mod*, const char* mesh) { CHECK(std::string(mesh) == "glow.glb"); prop_visible[props_made] = false; return props_made++; };
+    api.prop_create = [](openrac_mod*, const char* mesh) { CHECK(std::string(mesh) == "assets/glow.glb"); prop_visible[props_made] = false; return props_made++; };
     api.prop_pose = [](openrac_mod*, int, const openrac_prop_pose* p) { std::copy(p->tint, p->tint + 4, glow_tint); return OPENRAC_HOOK_OK; };
     api.prop_hide = [](openrac_mod*, int id, int hidden) {
         prop_visible[id] = !hidden;

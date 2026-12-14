@@ -715,14 +715,14 @@ void update_glow(int level, const openrac_play_status& status) {
         if (it == g_glow.props.end()) {
             if (g_glow.failed) continue;
             std::array<int, kGlowLayers> ids{};
-            for (int i = 0; i < kGlowLayers; ++i) ids[i] = g.mod->prop_create("glow.glb");
+            for (int i = 0; i < kGlowLayers; ++i) ids[i] = g.mod->prop_create("assets/glow.glb");
             if (std::any_of(ids.begin(), ids.end(), [](int id) { return id < 0; })) {
                 for (const int id : ids) {
                     if (id >= 0) g.mod->prop_remove(id);
                 }
                 g_glow.failed = true;  // once a level: no room, or no mesh
-                log("the rematch point's glow could not be made here (prop_create(\"glow.glb\") answered "
-                    + std::to_string(ids[0]) + "; is glow.glb beside the library in the mod's folder?)");
+                log("the rematch point's glow could not be made here (prop_create(\"assets/glow.glb\") answered "
+                    + std::to_string(ids[0]) + "; is assets/glow.glb in the mod's folder?)");
                 continue;
             }
             it = g_glow.props.emplace(k, ids).first;
@@ -1214,4 +1214,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.5.10", load)
+OPENRAC_MOD_CPP("encore", "0.5.11", load)
