@@ -543,6 +543,39 @@ int main(int argc, char** argv) {
         CHECK(settings["learned"].find("16:r") == std::string::npos);
     }
 
+    // 21. The prompt is for beaten bosses only: Oozla's flags set on the way (group 12, group 0)
+    // don't count; Encore remembers the kill, and the rematch forgets it.
+    {
+        settings["rematch"] = "all";  // landing resets both Swamp Monsters: Encore forgets their kills
+        load_level(1);
+        settings["rematch"] = "off";
+        CHECK(settings["beaten"].find("1,") == std::string::npos && settings["beaten"] != "1");
+        travelled = -2;
+        poke<uint8_t>(GROUPS + 1 * 16 + 8, 0x00);
+        poke<uint8_t>(GROUPS + 1 * 16 + 12, 0xBF);
+        poke<uint8_t>(GROUPS + 1 * 16 + 0, 0x80);
+        poke<uint8_t>(GROUPS + 1 * 16 + 3, 0x03);
+        hero_at[0] = 272.35f; hero_at[1] = 543.47f; hero_at[2] = 109.0f;  // Swamp Monster I's built-in point
+        tick();
+        CHECK(hud_line.empty());
+        const uint32_t m1 = place(30, 2701, 8, 0xe4);
+        reinterpret_cast<void (*)(uint32_t, int32_t, int32_t)>(hooks.at("rac2.moby.record_death"))(m1, 0, 0);
+        tick();
+        std::printf("  hud = %s, beaten = %s\n", hud_line.c_str(), settings["beaten"].c_str());
+        CHECK(hud_line == "Press # to fight Swamp Monster I again" && settings["beaten"] == "1");
+        uint8_t report[18];
+        std::memset(report, 0xFF, sizeof report);
+        pad.first(pad.second, 0, report, sizeof report);  // released since the last press
+        report[1] = 0x7F;
+        pad.first(pad.second, 0, report, sizeof report);
+        tick();
+        CHECK(travelled == 1);
+        load_level(1);
+        CHECK(settings["beaten"].empty());
+        tick();
+        CHECK(hud_line.empty());
+    }
+
     // 16. Not while loading.
     travelled = -2;
     phase = OPENRAC_PLAY_LOADING;

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.8
+
+- The rematch prompt only shows for a boss that is really beaten: Encore now remembers the bosses it sees die (the *Beaten bosses* setting) and forgets one when his rematch resets him. Oozla's flags that are set on the way to the fight no longer count. For saves from before Encore, Swamp Monster I and II and Snivelak are read from their own flags; other bosses get the prompt after the next win.
+
 ## 0.5.7
 
 - The rematch prompt is drawn in Oxanium through OpenRAC's overlay (the font atlas is made at build time, as in Expanded Quick Select), with the button written out: "Square", "X" or your bound key. Where OpenRAC can't draw overlay images, it falls back to the game's HUD font.

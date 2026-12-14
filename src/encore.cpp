@@ -11,7 +11,9 @@
 //      clears that bit just before it for the bosses' classes, so no recipe is needed for them.
 //   3. Rematch now (OpenRAC's menu, the ` key: the Encore tab): arms
 //      the planet you are on and reloads it at once with play_travel.
+#include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -338,8 +340,13 @@ void show_tabora(const char* why) {
 }
 
 // Puts back a level's boss `boss` (0 every one of them).
+void mark_beaten(int k, bool beaten_now);  // the rematch prompt's memory (below)
+
 void reset_level(int level, int boss) {
     if (level == kSiberius && boss <= 1) hide_tabora();
+    for (int b = 1; b <= bosses_on(level); ++b) {
+        if (boss == 0 || boss == b) mark_beaten(encore::key(level, b - 1), false);
+    }
     int n = 0;
     for (const encore::Recipes* rs : {&g.builtin, &g.learned}) {
         for (const auto& [k, recipe] : *rs) {
@@ -559,23 +566,61 @@ const encore::Start* point_of(int k) {
     return nullptr;
 }
 
-// Whether a boss (a recipe key) is beaten now: seen dying this visit, or his recipe would put back
-// a "done" bit of a group or a story byte that it wants clear. A rematch clears them, so the
-// prompt goes away until he is beaten again.
-bool beaten(int level, int k) {
-    if (g.boss_seen_tick >= 0 && encore::key(level, g.learn_boss - 1) == k) return true;
-    for (const encore::Recipes* rs : {&g.builtin, &g.learned}) {
-        auto it = rs->find(k);
-        if (it == rs->end()) continue;
-        for (const auto& [group, value] : it->second.groups) {
-            const gaddr a = G(g.disc->groups) + static_cast<gaddr>(level * encore::kGroupsPerLevel + group);
-            if ((value & 0x80) == 0 && in_ram(a) && (r8(a) & 0x80) != 0) return true;
-        }
-        for (const auto& [off, value] : it->second.story) {
-            const gaddr a = G(g.disc->story) + static_cast<gaddr>(off);
-            if (value == 0 && in_ram(a) && r8(a) != 0) return true;
-        }
+// Whether a boss (a recipe key) is beaten now. The recipes' flags can't tell: some are set on the
+// way to the fight (Oozla's group 12, group 0 before Swamp Monster II), so the prompt showed with
+// the boss alive (0.5.7). Encore remembers the bosses it saw die (the "beaten" setting; a rematch
+// takes him off), and for saves from before, a few proven flags: Swamp Monster I's own group 8,
+// Swamp Monster II's group 3 (moby group of each in the death logs), Snivelak's story byte 0x83.
+std::set<int> g_beaten;
+
+std::string key_text(int k) {
+    std::string t = std::to_string(encore::key_level(k));
+    if (encore::key_boss(k) > 0) t += "." + std::to_string(encore::key_boss(k) + 1);
+    return t;
+}
+
+void load_beaten() {
+    g_beaten.clear();
+    const std::string text = g.mod->setting<std::string>("beaten");
+    std::size_t at = 0;
+    while (at <= text.size()) {
+        const std::size_t end = std::min(text.find(',', at), text.size());
+        const std::string part = text.substr(at, end - at);
+        at = end + 1;
+        if (part.empty()) continue;
+        char* stop = nullptr;
+        const long level = std::strtol(part.c_str(), &stop, 10);
+        long boss = 1;
+        if (*stop == '.') boss = std::strtol(stop + 1, &stop, 10);
+        if (*stop != 0 || level < 0 || level >= encore::kLevels || boss < 1 || boss > 9) continue;
+        g_beaten.insert(encore::key(static_cast<int>(level), static_cast<int>(boss - 1)));
     }
+}
+
+void save_beaten() {
+    std::string text;
+    for (const int k : g_beaten) text += (text.empty() ? "" : ",") + key_text(k);
+    g.mod->set_setting("beaten", text);
+}
+
+void mark_beaten(int k, bool beaten_now) {
+    const bool changed = beaten_now ? g_beaten.insert(k).second : g_beaten.erase(k) > 0;
+    if (changed) save_beaten();
+}
+
+bool beaten(int level, int k) {
+    if (g_beaten.count(k) != 0) return true;
+    auto group_done = [level](int group) {
+        const gaddr a = G(g.disc->groups) + static_cast<gaddr>(level * encore::kGroupsPerLevel + group);
+        return in_ram(a) && (r8(a) & 0x80) != 0;
+    };
+    auto story = [](int off) {
+        const gaddr a = G(g.disc->story) + static_cast<gaddr>(off);
+        return in_ram(a) ? r8(a) : 0;
+    };
+    if (k == encore::key(1, 0)) return group_done(8);
+    if (k == encore::key(1, 1)) return group_done(3);
+    if (k == encore::key(16, 0)) return story(0x83) != 0;
     return false;
 }
 
@@ -856,6 +901,7 @@ void after_record_death(gaddr moby) {
     g.boss_seen_tick = g.tick;
     g.learn_pending = false;
     g.learn_boss = boss->number;
+    mark_beaten(encore::key(level, boss->number - 1), true);
 }
 
 // For finding what holds a boss back: every story byte set, this planet's object groups, and
@@ -1040,7 +1086,11 @@ void load(openrac::Mod& mod) {
     g.mod = &mod;
     g.builtin = encore::parse(kBuiltinRecipes);
     load_learned();
-    mod.on_settings([] { load_learned(); });
+    load_beaten();
+    mod.on_settings([] {
+        load_learned();
+        load_beaten();
+    });
 
     mod.hook<openrac::rac2::Level_Load>([](auto original, std::int32_t load, std::int32_t resume) {
         before_level_load(resume);
@@ -1090,4 +1140,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.5.7", load)
+OPENRAC_MOD_CPP("encore", "0.5.8", load)
