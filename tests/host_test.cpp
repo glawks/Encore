@@ -740,8 +740,12 @@ int main(int argc, char** argv) {
         std::printf("  hud = %s\n", hud_line.c_str());
         CHECK(hud_line == "Press # to fight the Thief again");
         travelled = -2;
+        poke<int32_t>(0x2119B0, 1);  // a checkpoint this visit
         menu(5);
         CHECK(travelled == -2 && peek<uint8_t>(FLUSH) == 1);
+        // Her built-in start, at the end of the chase: the game respawns him there.
+        CHECK(peek<float>(0x2119B0 + 0x10) == 312.71f && peek<float>(0x2119B0 + 0x14) == 746.74f
+              && peek<float>(0x2119B0 + 0x18) == 210.0f && peek<float>(0x2119B0 + 0x28) == -1.564f);
         poke<uint8_t>(FLUSH, 0);
         ++loads;
         load_level(7, 1);

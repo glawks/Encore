@@ -3,6 +3,7 @@
 ## 0.5.21
 
 - Fixed (0.5.20 regression): the Siberius thief's rematch prompt never showed after a real win. 0.5.20 read her own group 3, which the chase does not leave done; 0.5.19 only showed it from the shared "beaten" list. She now counts as beaten while Tabora is unlocked (her win's Planet_Unlock), in the save played, and not while Encore has Tabora hidden for her rematch.
+- The Siberius thief's rematch start is built in (glawks's: 312.71, 746.74, 210.00, yaw -1.564, at the end of the chase just before the arena), so her rematch takes you there without a saved start of your own.
 - *Log story flags and bosses here* also logs the planet's groups as at landing, Tabora's map and visited bytes, and whether each of the planet's bosses is beaten in this save.
 
 ## 0.5.20
