@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.20
+
+- Fixed: the rematch prompt and glow showed in every save once a boss was beaten in any save. Whether a boss is beaten is now read from the save being played (the boss's own object group: Swamp Monster I 8, Swamp Monster II 3, the thief 3; Snivelak's story byte 0x83), plus kills seen since landing. Endako's group is learned at his first death (new *Boss groups* setting; the old *Beaten bosses* setting is gone).
+- Fixed: Quick rematch didn't bring the boss back on a planet landed on with him already beaten (after loading a save, or flying away and back). A full load copies the planet's object groups aside (`g_class_l00_flags_table`, in level 0's program: 0x1B1CE0 NTSC v1.01 and PAL, 0x1B1C60 v2.00) and a restart in place makes the moby list from that copy, so Encore's reset of the live groups came too late. Quick rematch now puts the boss's groups right in the copy too. The copy's address is checked at each full load (it must equal the planet's groups); where it doesn't match, Quick rematch reloads the planet instead.
+- Quick rematch checks the boss is in the level after the restart in place (Oozla's, Endako's and Siberius's bosses); if not, it reloads the planet at once.
+
 ## 0.5.19
 
 - Fixed a crash on Quick rematch with the NTSC v2.00 (Greatest Hits) disc, and the same wrong memory on PAL: the killed lists and checkpoint were read and written at NTSC v1.01's addresses. They now use each release's own (from OpenRAC's version map): v2.00 0x210CF0 / 0x211960, PAL 0x210D70 / 0x2119E0.

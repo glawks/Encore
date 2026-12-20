@@ -48,12 +48,14 @@ struct Disc {
     gaddr checkpoint;  // g_bolt_collection_checkpoint: the same at the last checkpoint, and where he respawns
     gaddr owned;       // g_item_owned_flags: a byte by item number
     gaddr available;   // g_abLevelAvailableFlags: a byte by level, on the ship's map (+0x20: visited markers)
+    gaddr landing;     // g_class_l00_flags_table, in level 0's program: the planet's 16 group bytes as at its
+                       // last full load (relocate_level from level 0 to the program loaded now)
 };
 
 constexpr Disc kDiscs[] = {
-    {"ntsc", 0x001395B8u, 0x001A79F0u, 0x0019B2E8u, 0x0019B4A8u, 0x001B1B5Cu, 0x00189EA0u, 0x00210D40u, 0x002119B0u, 0x001A7AF8u, 0x001A7BC8u},
-    {"pal", 0x00139638u, 0x001A7A78u, 0x0019B368u, 0x0019B528u, 0x001B1B5Cu, 0x00189F20u, 0x00210D70u, 0x002119E0u, 0x001A7B80u, 0x001A7C50u},
-    {"ntsc2", 0x001395B8u, 0x001A79F8u, 0x0019B2E8u, 0x0019B4A8u, 0x001B1ADCu, 0x00189EA0u, 0x00210CF0u, 0x00211960u, 0x001A7B00u, 0x001A7BD0u},
+    {"ntsc", 0x001395B8u, 0x001A79F0u, 0x0019B2E8u, 0x0019B4A8u, 0x001B1B5Cu, 0x00189EA0u, 0x00210D40u, 0x002119B0u, 0x001A7AF8u, 0x001A7BC8u, 0x001B1CE0u},
+    {"pal", 0x00139638u, 0x001A7A78u, 0x0019B368u, 0x0019B528u, 0x001B1B5Cu, 0x00189F20u, 0x00210D70u, 0x002119E0u, 0x001A7B80u, 0x001A7C50u, 0x001B1CE0u},
+    {"ntsc2", 0x001395B8u, 0x001A79F8u, 0x0019B2E8u, 0x0019B4A8u, 0x001B1ADCu, 0x00189EA0u, 0x00210CF0u, 0x00211960u, 0x001A7B00u, 0x001A7BD0u, 0x001B1C60u},
 };
 
 constexpr gaddr kMobySize = 0x100;
@@ -99,15 +101,20 @@ struct Boss {
     int oclass;
     const char* name;
     bool gate;
+    // `own`: the boss himself, a moby of the level's data (made at every load unless his group or
+    // his kill counter keeps him out), whose object group is done once he is beaten. `group`: that
+    // group when known (from the death logs), else -1: learned at his first death Encore sees.
+    bool own;
+    int group;
 };
 
 constexpr Boss kBosses[] = {
-    {1, 1, 2701, "Swamp Monster I", true},    // L01_003CC930: reads its group
-    {1, 1, 2702, "Swamp Monster I", false},
-    {1, 2, 2644, "Swamp Monster II", true},   // L01_003C09C0: reads and marks its group
-    {3, 1, 3210, "Endako boss", true},        // L03_003F4638 / 003F5590: reads and marks its group
-    {7, 1, 3679, "the Thief", false},
-    {16, 1, 3961, "Thug Leader", false},      // story byte 0x83 (built-in recipe)
+    {1, 1, 2701, "Swamp Monster I", true, true, 8},     // L01_003CC930: reads its group (8: moby 228)
+    {1, 1, 2702, "Swamp Monster I", false, false, -1},
+    {1, 2, 2644, "Swamp Monster II", true, true, 3},    // L01_003C09C0: reads and marks its group
+    {3, 1, 3210, "Endako boss", true, true, -1},        // L03_003F4638 / 003F5590: reads and marks its group
+    {7, 1, 3679, "the Thief", false, true, 3},          // moby 82, group 3 (tom's log)
+    {16, 1, 3961, "Thug Leader", false, false, -1},     // story byte 0x83 (built-in recipe)
 };
 
 // How many bosses a planet has (at least 1), and the name of its boss `number`.
@@ -196,6 +203,10 @@ struct State {
     int place_settle = 0;          // frames played since the reloaded level came up
     int place_still = 0;           // of those, the last frames he stood still
     long quick_tick = -1;          // when Quick rematch asked the level loop to reload
+    int check_level = -1;          // after a quick rematch's restart: the level whose boss must be back
+    int check_boss = 0;            // which of its bosses
+    int check_frames = 0;          // frames of play since the restart
+    long check_tick = 0;           // when the restart ran
 
     long notice_until = -1;
 };
@@ -348,6 +359,7 @@ void show_tabora(const char* why) {
 
 // Puts back a level's boss `boss` (0 every one of them).
 void mark_beaten(int k, bool beaten_now);  // the rematch prompt's memory (below)
+int own_group(int k);                      // a boss's own object group, -1 unknown (below)
 
 void reset_level(int level, int boss) {
     if (level == kSiberius && boss <= 1) hide_tabora();
@@ -437,6 +449,94 @@ int unkill_bosses(int k) {
     return n;
 }
 
+// ---- The planet's groups as at landing -------------------------------------------------------
+
+// A full load copies the planet's 16 group bytes (g_moby_group_flags) into the level program's
+// g_class_l00_flags_table (LoadLevelArchiveResources, only when it loads the level's files), and
+// the moby list is made from that copy (LoadLevelData: a moby of a done group is left out). A restart
+// in place (a death, Quick rematch) makes the list again from the copy as it was at landing, so a
+// boss beaten before the landing stayed away whatever Encore put back (0.5.19: Quick rematch failed
+// after loading a save, or flying away and back). Encore puts the copy right for the boss too.
+//
+// Its address is checked at each full load: right after it, the copy must equal the planet's bytes.
+// Until a load has shown that (or if it showed otherwise), the copy is not written.
+struct Landing {
+    int level = -1;   // the level whose full load showed the copy where it should be
+    bool ok = false;
+} g_landing;
+
+gaddr landing_groups() {
+    if (g.disc->landing == 0) return 0;
+    const gaddr a = g.mod->relocate_level(0, g.disc->landing);
+    return in_ram(a, encore::kGroupsPerLevel) ? a : 0;
+}
+
+// After a full load of `level`: whether the copy is where Encore looks.
+void check_landing(int level) {
+    const gaddr copy = landing_groups();
+    const gaddr live = G(g.disc->groups) + static_cast<gaddr>(level * encore::kGroupsPerLevel);
+    g_landing.level = level;
+    g_landing.ok = copy != 0 && in_ram(live, encore::kGroupsPerLevel)
+                   && std::memcmp(mem().pointer(copy), mem().pointer(live), encore::kGroupsPerLevel) == 0;
+    if (!g_landing.ok && verbose()) {
+        log(std::string(level_name(level)) + ": the landing's group copy is not where Encore looks; quick "
+            "rematches here reload the planet when the boss's group was done at landing");
+    }
+}
+
+// The groups that hold boss `k` back: those his recipes put back (built in and learned) and his own.
+std::set<int> groups_of(int k) {
+    std::set<int> groups;
+    for (const encore::Recipes* rs : {&g.builtin, &g.learned}) {
+        auto it = rs->find(k);
+        if (it == rs->end()) continue;
+        for (const auto& [group, value] : it->second.groups) groups.insert(group);
+    }
+    if (const int own = own_group(k); own >= 0) groups.insert(own);
+    return groups;
+}
+
+// Whether a restart in place could leave boss `k` out by the landing's copy with Encore unable to put
+// it right: he has groups, and the copy was not seen where Encore looks at this planet's landing.
+bool landing_unknown(int level, int k) {
+    if (groups_of(k).empty()) return false;
+    return landing_groups() == 0 || !g_landing.ok || g_landing.level != level;
+}
+
+// For a restart in place: the copy's bytes of boss `k`'s groups made the planet's (as the reset
+// left them), as a full load would. Returns how many changed.
+int refresh_landing(int level, int k) {
+    const gaddr copy = landing_groups();
+    if (copy == 0 || !g_landing.ok || g_landing.level != level) return 0;
+    int n = 0;
+    for (const int group : groups_of(k)) {
+        const gaddr from = G(g.disc->groups) + static_cast<gaddr>(level * encore::kGroupsPerLevel + group);
+        const std::uint8_t now = r8(from);
+        if (r8(copy + static_cast<gaddr>(group)) == now) continue;
+        w8(copy + static_cast<gaddr>(group), now);
+        ++n;
+    }
+    return n;
+}
+
+// Whether one of boss `number`'s own mobys (0: any of the level's bosses) is in the moby table now;
+// -1 when Encore can't tell (no own moby known for him, or no table).
+int boss_in_table(int level, int number) {
+    bool known = false;
+    for (const Boss& b : kBosses) known = known || (b.level == level && b.own && (number == 0 || b.number == number));
+    if (!known) return -1;
+    const gaddr table = G(g.disc->mobys);
+    if (!in_ram(table, 12)) return -1;
+    const gaddr base = mem().read<std::uint32_t>(table);
+    const gaddr end = mem().read<std::uint32_t>(table + 8);
+    if (base == 0 || end <= base || !in_ram(base, end - base) || (end - base) % kMobySize != 0) return -1;
+    for (gaddr m = base; m < end; m += kMobySize) {
+        const Boss* b = boss_of(level, mem().read<std::uint16_t>(m + kMobyClass));
+        if (b != nullptr && b->own && (number == 0 || b->number == number)) return 1;
+    }
+    return 0;
+}
+
 // Quick rematch with a start: the checkpoint's respawn point moved there, so the game itself puts
 // him on it. False with no checkpoint yet this visit.
 bool move_checkpoint(const encore::Start& st) {
@@ -455,6 +555,16 @@ bool move_checkpoint(const encore::Start& st) {
 // death counts or fade), so no landing and no in-between level.
 void rematch_now(bool quick) {
     const openrac_play_status status = g.mod->play_status();
+    // Where Encore can't put the landing's copy of the groups right, a restart in place may leave the
+    // boss out: the planet is loaded again instead.
+    if (quick && status.phase == OPENRAC_PLAY_PLAYING) {
+        const int here = current_level();
+        if (here >= 0 && here < encore::kLevels && landing_unknown(here, chosen_key(here))) {
+            log(std::string(level_name(here)) + ": the landing's copy of the groups can't be checked here, so "
+                + boss_name(here, chosen_boss(here)) + "'s rematch reloads the planet");
+            quick = false;
+        }
+    }
     if (quick ? status.phase != OPENRAC_PLAY_PLAYING
               : status.phase != OPENRAC_PLAY_PLAYING && status.phase != OPENRAC_PLAY_MENU
                     && status.phase != OPENRAC_PLAY_SCENE) {
@@ -573,12 +683,15 @@ const encore::Start* point_of(int k) {
     return nullptr;
 }
 
-// Whether a boss (a recipe key) is beaten now. The recipes' flags can't tell: some are set on the
-// way to the fight (Oozla's group 12, group 0 before Swamp Monster II), so the prompt showed with
-// the boss alive (0.5.7). Encore remembers the bosses it saw die (the "beaten" setting; a rematch
-// takes him off), and for saves from before, a few proven flags: Swamp Monster I's own group 8,
-// Swamp Monster II's group 3 (moby group of each in the death logs), Snivelak's story byte 0x83.
-std::set<int> g_beaten;
+// Whether a boss (a recipe key) is beaten in the game being played. The recipes' flags can't tell:
+// some are set on the way to the fight (Oozla's group 12, group 0 before Swamp Monster II), so the
+// prompt showed with the boss alive (0.5.7). What tells is the save's own memory: the boss's own
+// object group done (Swamp Monster I's 8, Swamp Monster II's 3, the thief's 3, Endako's as
+// learned), or Snivelak's story byte 0x83; and a boss Encore saw die since the planet was landed on.
+// Encore's own lists are never the answer across landings: a launcher setting is the same for
+// every save, so a kill in one save showed the prompt in all of them (0.5.19 and before).
+std::set<int> g_beaten;               // boss keys seen dying since this landing
+std::map<int, int> g_learned_groups;  // boss key -> his own object group, learned at a death
 
 std::string key_text(int k) {
     std::string t = std::to_string(encore::key_level(k));
@@ -586,9 +699,11 @@ std::string key_text(int k) {
     return t;
 }
 
-void load_beaten() {
-    g_beaten.clear();
-    const std::string text = g.mod->setting<std::string>("beaten");
+// The "boss_groups" setting: "<planet>[.<boss>]:<group>" entries, comma separated. What it holds is
+// the level data's, the same in every save.
+void load_boss_groups() {
+    g_learned_groups.clear();
+    const std::string text = g.mod->setting<std::string>("boss_groups");
     std::size_t at = 0;
     while (at <= text.size()) {
         const std::size_t end = std::min(text.find(',', at), text.size());
@@ -599,36 +714,48 @@ void load_beaten() {
         const long level = std::strtol(part.c_str(), &stop, 10);
         long boss = 1;
         if (*stop == '.') boss = std::strtol(stop + 1, &stop, 10);
-        if (*stop != 0 || level < 0 || level >= encore::kLevels || boss < 1 || boss > 9) continue;
-        g_beaten.insert(encore::key(static_cast<int>(level), static_cast<int>(boss - 1)));
+        if (*stop != ':') continue;
+        const long group = std::strtol(stop + 1, &stop, 10);
+        if (*stop != 0 || level < 0 || level >= encore::kLevels || boss < 1 || boss > 9 || group < 0
+            || group >= encore::kGroupsPerLevel) {
+            continue;
+        }
+        g_learned_groups[encore::key(static_cast<int>(level), static_cast<int>(boss - 1))] = static_cast<int>(group);
     }
 }
 
-void save_beaten() {
+void save_boss_groups() {
     std::string text;
-    for (const int k : g_beaten) text += (text.empty() ? "" : ",") + key_text(k);
-    g.mod->set_setting("beaten", text);
+    for (const auto& [k, group] : g_learned_groups) {
+        text += (text.empty() ? "" : ",") + key_text(k) + ":" + std::to_string(group);
+    }
+    g.mod->set_setting("boss_groups", text);
+}
+
+// A boss's own object group: built in, else learned; -1 unknown.
+int own_group(int k) {
+    for (const Boss& b : kBosses) {
+        if (b.own && b.group >= 0 && encore::key(b.level, b.number - 1) == k) return b.group;
+    }
+    auto it = g_learned_groups.find(k);
+    return it == g_learned_groups.end() ? -1 : it->second;
 }
 
 void mark_beaten(int k, bool beaten_now) {
-    const bool changed = beaten_now ? g_beaten.insert(k).second : g_beaten.erase(k) > 0;
-    if (changed) save_beaten();
+    if (beaten_now) g_beaten.insert(k);
+    else g_beaten.erase(k);
 }
 
 bool beaten(int level, int k) {
     if (g_beaten.count(k) != 0) return true;
-    auto group_done = [level](int group) {
-        const gaddr a = G(g.disc->groups) + static_cast<gaddr>(level * encore::kGroupsPerLevel + group);
-        return in_ram(a) && (r8(a) & 0x80) != 0;
-    };
-    auto story = [](int off) {
-        const gaddr a = G(g.disc->story) + static_cast<gaddr>(off);
-        return in_ram(a) ? r8(a) : 0;
-    };
-    if (k == encore::key(1, 0)) return group_done(8);
-    if (k == encore::key(1, 1)) return group_done(3);
-    if (k == encore::key(16, 0)) return story(0x83) != 0;
-    return false;
+    if (k == encore::key(16, 0)) {
+        const gaddr a = G(g.disc->story) + 0x83;
+        return in_ram(a) && r8(a) != 0;
+    }
+    const int group = own_group(k);
+    if (group < 0) return false;
+    const gaddr a = G(g.disc->groups) + static_cast<gaddr>(level * encore::kGroupsPerLevel + group);
+    return in_ram(a) && (r8(a) & 0x80) != 0;
 }
 
 // The prompt's button as the player's device has it. The HUD's button token drew nothing in game
@@ -884,6 +1011,26 @@ void place_after_rematch() {
     }
 }
 
+// After a quick rematch's restart in place: if the boss is not in the level once it plays (something
+// the landing set still keeps him out), the planet is loaded again with him back, at once.
+constexpr int kCheckFrames = 10;
+
+void check_quick_rematch() {
+    if (g.check_level < 0) return;
+    if (g.tick - g.check_tick > kPlaceTicks || current_level() != g.check_level) {
+        g.check_level = -1;
+        return;
+    }
+    if (g.mod->play_status().phase != OPENRAC_PLAY_PLAYING || ++g.check_frames < kCheckFrames) return;
+    const int level = g.check_level;
+    const int boss = g.check_boss;
+    g.check_level = -1;
+    if (boss_in_table(level, boss) != 0) return;  // back, or no way to tell
+    notice(std::string(boss_name(level, boss > 0 ? boss : 1)) + " didn't come back in place: reloading the planet");
+    if (boss > 0) g.chosen[level] = boss;
+    rematch_now(false);
+}
+
 // ---- Hooks -----------------------------------------------------------------------------------
 
 void before_level_load(int resume) {
@@ -901,13 +1048,17 @@ void before_level_load(int resume) {
     if (level != kSiberius) show_tabora("left Siberius");
     const bool forced = g.force_level == level;
     const int forced_boss = g.force_boss;
+    const bool quick = forced && g.quick_tick >= 0;
     g.force_level = -1;
     g.force_boss = 0;
     g.quick_tick = -1;
+    g.check_level = -1;
     // A reload after a death on the same planet is not a new landing: keep the boss as he is.
     const bool fresh = forced || !(resume != 0 && g.last_level == level);
     g.last_level = level;
     if (!fresh) return;
+    // A new landing, maybe in another save: what Encore saw die before is not this game's.
+    if (!forced) g_beaten.clear();
 
     g.armed_level = -1;
     g.armed_boss = 0;
@@ -916,6 +1067,21 @@ void before_level_load(int resume) {
         g.armed_boss = forced ? forced_boss : 0;
         reset_level(level, g.armed_boss);
         g.armed_level = level;
+    }
+    if (forced) {
+        // The moby list a restart in place makes comes from the landing's copy of the groups.
+        int n = 0;
+        for (int b = 1; b <= bosses_on(level); ++b) {
+            if (forced_boss == 0 || forced_boss == b) n += refresh_landing(level, encore::key(level, b - 1));
+        }
+        if (n > 0 && verbose()) log(std::string(level_name(level)) + ": " + std::to_string(n) + " groups put back in the landing's copy");
+    }
+    if (quick) {
+        // Checked once he could be there: if the restart in place still left him out, the planet is loaded.
+        g.check_level = level;
+        g.check_boss = forced_boss;
+        g.check_frames = 0;
+        g.check_tick = g.tick;
     }
 
     g.arrival = snapshot(level);
@@ -982,7 +1148,16 @@ void after_record_death(gaddr moby) {
     g.boss_seen_tick = g.tick;
     g.learn_pending = false;
     g.learn_boss = boss->number;
-    mark_beaten(encore::key(level, boss->number - 1), true);
+    const int k = encore::key(level, boss->number - 1);
+    mark_beaten(k, true);
+    // His own group, for the prompt in later visits and other saves (it is the level data's).
+    const int group = r8(moby + kMobyGroup);
+    if (boss->own && group != 0xFF && own_group(k) < 0) {
+        g_learned_groups[k] = group & 0x7F;
+        save_boss_groups();
+        log(std::string(boss->name) + ": his own group is " + std::to_string(group & 0x7F)
+            + " (the rematch prompt shows while it is done)");
+    }
 }
 
 // For finding what holds a boss back: every story byte set, this planet's object groups, and
@@ -1084,6 +1259,7 @@ void on_frame() {
     if (want_rematch) rematch_now(false);
     if (want_quick) rematch_now(true);
     update_prompt();
+    check_quick_rematch();
     // A quick rematch the game never carried out leaves no reset waiting for a later death.
     if (g.quick_tick >= 0 && g.tick - g.quick_tick > kQuickTicks) {
         g.quick_tick = -1;
@@ -1167,15 +1343,18 @@ void load(openrac::Mod& mod) {
     g.mod = &mod;
     g.builtin = encore::parse(kBuiltinRecipes);
     load_learned();
-    load_beaten();
+    load_boss_groups();
     mod.on_settings([] {
         load_learned();
-        load_beaten();
+        load_boss_groups();
     });
 
     mod.hook<openrac::rac2::Level_Load>([](auto original, std::int32_t load, std::int32_t resume) {
         before_level_load(resume);
-        return original(load, resume);
+        const std::int32_t result = original(load, resume);
+        const int level = current_level();
+        if (load != 0 && level >= 0 && level < encore::kLevels) check_landing(level);
+        return result;
     });
     mod.hook<openrac::rac2::Moby_RecordDeath>(
         [](auto original, std::uint32_t moby, std::int32_t flags, std::int32_t arg) {
@@ -1221,4 +1400,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.5.19", load)
+OPENRAC_MOD_CPP("encore", "0.5.20", load)

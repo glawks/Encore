@@ -28,11 +28,12 @@ static int failures = 0;
 // NTSC-U v1.01's places (src/encore.cpp).
 constexpr uint32_t STORY = 0x1395B8, MAP = 0x1A79F0, GROUPS = 0x19B2E8, COUNTS = 0x19B4A8, MOBYS = 0x1B1B5C;
 constexpr uint32_t TABLE = 0x00800000;  // where the pretend moby table lives
+constexpr uint32_t LANDING = 0x1B1CE0;   // g_class_l00_flags_table: the groups as at the last full load
 
 static std::vector<uint8_t> memory(32u << 20);
 static std::map<std::string, std::string> settings = {
     {"rematch", "off"}, {"learn", "true"}, {"learn_key", "F9"}, {"rematch_key", "F8"},
-    {"learned", ""}, {"verbose", "true"}, {"dev", "true"},
+    {"learned", ""}, {"verbose", "true"}, {"dev", "true"}, {"boss_groups", ""},
 };
 static std::map<std::string, void*> hooks;
 static std::vector<std::pair<openrac_frame_fn, void*>> frames;
@@ -61,7 +62,12 @@ static int places = 0, place_refusals = 0;
 template <class T> static void poke(uint32_t a, T v) { std::memcpy(&memory[a], &v, sizeof v); }
 template <class T> static T peek(uint32_t a) { T v; std::memcpy(&v, &memory[a], sizeof v); return v; }
 
-static int32_t level_load_original(int32_t, int32_t) { return 1; }
+// A full load copies the planet's groups aside; the moby list (a restart in place too) comes from that.
+static bool landing_copies = true;  // false: the copy is not where Encore looks (another build)
+static int32_t level_load_original(int32_t load, int32_t) {
+    if (load != 0 && landing_copies) std::memcpy(&memory[LANDING], &memory[GROUPS + peek<int32_t>(MAP) * 16], 16);
+    return 1;
+}
 static void record_death_original(uint32_t, int32_t, int32_t) {}
 static int unlocked = -1;
 static void planet_unlock_original(int32_t level) { unlocked = level; }
@@ -75,7 +81,7 @@ static void pickup_original(uint32_t) { pickup_removed = memory[0x1A7AF8 + 50] !
 static void load_level(int level, int resume = 0) {
     poke<int32_t>(MAP, level);
     auto fn = reinterpret_cast<int32_t (*)(int32_t, int32_t)>(hooks.at("rac2.level.load"));
-    fn(0, resume);
+    fn(resume != 0 ? 0 : 1, resume);  // a restart in place (a resume) loads no files
 }
 
 static void tick(int n = 1) {
@@ -128,6 +134,7 @@ int main(int argc, char** argv) {
     api.version = "ntsc";
     api.memory = memory.data();
     api.relocate_data = [](openrac_gaddr a) { return a; };
+    api.relocate_level_data = [](int, openrac_gaddr a) { return a; };
     api.log = [](openrac_mod*, int, const char* t) { std::printf("  [log] %s\n", t); };
     api.fail = [](openrac_mod*, const char* r) { std::printf("  [fail] %s\n", r); };
     api.setting_bool = [](openrac_mod*, const char* k) { return settings[k] == "true" ? 1 : 0; };
@@ -573,10 +580,7 @@ int main(int argc, char** argv) {
     // 21. The prompt is for beaten bosses only: Oozla's flags set on the way (group 12, group 0)
     // don't count; Encore remembers the kill, and the rematch forgets it.
     {
-        settings["rematch"] = "all";  // landing resets both Swamp Monsters: Encore forgets their kills
         load_level(1);
-        settings["rematch"] = "off";
-        CHECK(settings["beaten"].find("1,") == std::string::npos && settings["beaten"] != "1");
         travelled = -2;
         poke<uint8_t>(GROUPS + 1 * 16 + 8, 0x00);
         poke<uint8_t>(GROUPS + 1 * 16 + 12, 0xBF);
@@ -588,8 +592,8 @@ int main(int argc, char** argv) {
         const uint32_t m1 = place(30, 2701, 8, 0xe4);
         reinterpret_cast<void (*)(uint32_t, int32_t, int32_t)>(hooks.at("rac2.moby.record_death"))(m1, 0, 0);
         tick();
-        std::printf("  hud = %s, beaten = %s\n", hud_line.c_str(), settings["beaten"].c_str());
-        CHECK(hud_line == "Press # to fight Swamp Monster I again" && settings["beaten"] == "1");
+        std::printf("  hud = %s\n", hud_line.c_str());
+        CHECK(hud_line == "Press # to fight Swamp Monster I again");
         uint8_t report[18];
         std::memset(report, 0xFF, sizeof report);
         pad.first(pad.second, 0, report, sizeof report);  // released since the last press
@@ -600,9 +604,119 @@ int main(int argc, char** argv) {
         poke<uint8_t>(0x189E20 + 0x22C1, 0);
         ++loads;
         load_level(1, 1);
-        CHECK(settings["beaten"].empty());
         tick();
         CHECK(hud_line.empty());
+    }
+
+    // 22. Saves: a kill in one save is not a beaten boss in another. Whether he is beaten is the
+    // save's own memory (his group), and a boss Encore doesn't know learns his group at his death.
+    {
+        auto die = [](uint32_t m) { reinterpret_cast<void (*)(uint32_t, int32_t, int32_t)>(hooks.at("rac2.moby.record_death"))(m, 0, 0); };
+        poke<uint8_t>(0x189E20 + 0x22C1, 0);
+        hero_at[0] = 272.35f; hero_at[1] = 543.47f; hero_at[2] = 109.0f;  // Swamp Monster I's point
+        poke<uint8_t>(GROUPS + 1 * 16 + 8, 0x00);
+        ++loads;
+        load_level(1);
+        die(place(30, 2701, 8, 0xe4));
+        tick();
+        CHECK(hud_line == "Press # to fight Swamp Monster I again");  // seen dying this landing
+        // Another save loaded (a new landing), where he was never beaten: no prompt.
+        poke<uint8_t>(GROUPS + 1 * 16 + 8, 0x00);
+        ++loads;
+        load_level(1);
+        tick();
+        CHECK(hud_line.empty());
+        // A save where he is beaten: the prompt, from that save's group 8.
+        poke<uint8_t>(GROUPS + 1 * 16 + 8, 0x80);
+        ++loads;
+        load_level(1);
+        tick();
+        CHECK(hud_line == "Press # to fight Swamp Monster I again");
+
+        // Endako's boss: his group isn't built in, so his death taught it (test 4: group 7, level
+        // data, every save's).
+        hero_at[0] = 437.10f; hero_at[1] = 371.40f; hero_at[2] = 155.0f;  // his built-in point
+        poke<uint8_t>(GROUPS + 3 * 16 + 7, 0x00);
+        ++loads;
+        load_level(3);
+        die(place(31, 3210, 7, 0x40));
+        CHECK(settings["boss_groups"] == "3:7");
+        poke<uint8_t>(GROUPS + 3 * 16 + 7, 0x00);  // another save, not beaten there
+        ++loads;
+        load_level(3);
+        tick();
+        CHECK(hud_line.empty());
+        poke<uint8_t>(GROUPS + 3 * 16 + 7, 0x80);  // beaten in this one
+        ++loads;
+        load_level(3);
+        tick();
+        CHECK(hud_line == "Press # to fight Endako boss again");
+    }
+
+    // 23. Quick rematch on a planet landed on with the boss already beaten: the landing's copy of the
+    // groups said he was done, so the restart in place left him out (0.5.19). Encore puts the copy
+    // right too, and if he still isn't there, loads the planet at once.
+    {
+        constexpr uint32_t FLUSH = 0x189E20 + 0x22C1;
+        auto empty_table = [] { std::memset(&memory[TABLE], 0, 64 * 0x100); place(0, 100, 1, 1); };
+        settings["learned"] = "";
+        tick();
+        poke<uint8_t>(FLUSH, 0);
+        poke<uint8_t>(GROUPS + 1 * 16 + 8, 0x80);  // Swamp Monster I beaten before landing
+        ++loads;
+        load_level(1);
+        CHECK(peek<uint8_t>(LANDING + 8) == 0x80);
+        travelled = -2;
+        menu(5);
+        CHECK(travelled == -2 && peek<uint8_t>(FLUSH) == 1);
+        poke<uint8_t>(FLUSH, 0);
+        ++loads;
+        load_level(1, 1);
+        CHECK(peek<uint8_t>(GROUPS + 1 * 16 + 8) == 0x00 && peek<uint8_t>(LANDING + 8) == 0x00);
+        empty_table();
+        place(5, 2701, 8, 0xe4);  // made from the corrected copy: he is back
+        tick(20);
+        CHECK(travelled == -2);
+
+        // He is still missing after the restart: the planet is loaded at once.
+        poke<uint8_t>(GROUPS + 1 * 16 + 8, 0x80);
+        ++loads;
+        load_level(1);
+        menu(5);
+        poke<uint8_t>(FLUSH, 0);
+        ++loads;
+        load_level(1, 1);
+        empty_table();
+        tick(20);
+        std::printf("  notice = %s\n", notice_text.c_str());
+        CHECK(travelled == 1);
+        ++loads;
+        load_level(1);
+        CHECK(peek<uint8_t>(LANDING + 8) == 0x00);  // the full load took the reset groups
+
+        // A copy not where Encore looks: no restart in place for a boss with groups, the planet at once.
+        landing_copies = false;
+        std::memset(&memory[LANDING], 0x55, 16);
+        poke<uint8_t>(GROUPS + 1 * 16 + 8, 0x80);
+        ++loads;
+        load_level(1);
+        travelled = -2;
+        menu(5);
+        CHECK(travelled == 1 && peek<uint8_t>(FLUSH) == 0);
+        CHECK(peek<uint8_t>(LANDING + 8) == 0x55);  // never written
+        landing_copies = true;
+
+        // Snivelak's boss has no groups: his quick rematch is unchanged.
+        ++loads;
+        load_level(16);
+        travelled = -2;
+        menu(5);
+        CHECK(travelled == -2 && peek<uint8_t>(FLUSH) == 1);
+        poke<uint8_t>(FLUSH, 0);
+        ++loads;
+        load_level(16, 1);
+        tick(20);
+        CHECK(travelled == -2);  // no own moby known for him: not second-guessed
     }
 
     // 16. Not while loading.
