@@ -13,7 +13,7 @@ just before the fight where a start spot is known.
 | Oozla | Swamp Monster II | **Works** (tested in game) | Built in. Pick him with *Next boss on this planet*. Starts inside the pipe past the Box Breaker door; the door and his Box Breaker are handled even if you own it; rematch prompt built in |
 | Endako | Endako boss | **Works** (tested in game) | Built in, starts just before the fight |
 | Snivelak | Thug Leader's mech | **Works** (tested in game) | Built in, starts just before the fight |
-| Siberius | Thief | **Works** (tested in game, 0.5.3) | Built in. Comes back even on a save past Siberius; Tabora leaves the ship's map during the fight and returns when she is beaten or you leave. Walk to her from the landing (no start spot: the chase is set up on the way) |
+| Siberius | Thief | **Works** (tested in game, 0.5.3) | Built in. Comes back even on a save past Siberius; Tabora leaves the ship's map during the fight and returns when she is beaten or you leave. Rematch start built in at the end of the chase, just before the arena (312.71, 746.74, 210.00) |
 | Maktar, Joba | Arena fights | Not covered | Use the arenas themselves |
 | Dobbo, Damosel Orbit | Giant Clank fights | Not covered | Repeatable in the game anyway |
 | Yeedil | Protopet | Not covered | |
@@ -42,7 +42,11 @@ Everything is in OpenRAC's menu: press **`**, open the **Encore** tab.
   way the game does after Ratchet dies (no flight in, no loading level), then he goes to the
   rematch start. Only while playing, not in a scene or on a ride. He respawns at the last
   checkpoint if no start is set. Experimental: if the game doesn't restart within 5 seconds,
-  Encore drops it and says so.
+  Encore drops it and says so. If the boss still isn't there after the restart (something the
+  landing set keeps him out), Encore reloads the planet at once instead, and says so.
+  The restart in place makes the level from what the game noted when you landed, so Encore
+  updates that note for the boss as well (a boss already beaten when you landed stayed away in
+  0.5.19 and before).
 - **Set rematch start here**: stand just outside a boss's arena, on solid ground, and choose it.
   From then on, Rematch boss now on that planet puts Ratchet on that spot once the planet has
   reloaded and the landing has settled (about half a second). Going Commando's OpenRAC has no
@@ -55,7 +59,10 @@ Everything is in OpenRAC's menu: press **`**, open the **Encore** tab.
   there shows *Press Square to fight him again* in Oxanium (Square, X or your bound key, as
   OpenRAC sees your controller), and pressing it starts the fast refight (Quick rematch) for him. A
   yellow glow marks the spot while he is beaten. The prompt only
-  shows while he is beaten: Encore remembers the bosses it saw die (the *Beaten bosses* setting). **Clear rematch point** removes it. Saved as `r<x>/<y>/<z>` in the
+  shows while he is beaten **in the save you are playing**: Encore reads it from the game (the
+  boss's own object group, or Snivelak's story flag), or it saw him die since you landed. A boss
+  whose group Encore doesn't know yet (Endako's) learns it the first time he dies (the *Boss
+  groups* setting). **Clear rematch point** removes it. Saved as `r<x>/<y>/<z>` in the
   boss's recipe.
 - **Learn the boss just beaten**: choose it right after beating a boss the mod doesn't know yet.
 - **Log story flags and bosses here** writes the story flags that are set, this planet's object groups and its boss mobys to the log, to find what keeps a boss away.
@@ -63,7 +70,7 @@ Everything is in OpenRAC's menu: press **`**, open the **Encore** tab.
 Players don't need any setting. In the launcher, everything is under **Dev settings** and is
 ignored unless **Enable dev options** is on (it is off by default): **Rematch** (planets whose boss
 comes back every time you land there; it takes away their prompts), automatic learning, the
-learned and beaten lists, and the detailed log.
+learned list, the bosses' groups, and the detailed log.
 
 Learned recipes use the same text as the Luau version's **Learned bosses** setting, so a line
 learned with either version works in both. To ship them to everyone, add the line to

@@ -2,7 +2,7 @@
   "format": 2,
   "id": "encore",
   "name": "Encore: boss rematches",
-  "version": "0.5.19",
+  "version": "0.5.21",
   "author": "glawks",
   "description": "Fight Going Commando's bosses again, as often as you like. Open OpenRAC's menu (the ` key), go to the Encore tab and choose Rematch boss now: the planet reloads with its boss waiting, and Ratchet is put just before the fight. Built in: both Oozla Swamp Monsters, Endako, Siberius's thief and Snivelak. Once a boss is beaten, a prompt by his arena offers the rematch too. Other bosses are learned once when beaten.",
   "license": "GPL-3.0-or-later",
@@ -87,13 +87,13 @@
       "multiplayer": "own"
     },
     {
-      "key": "beaten",
-      "name": "Beaten bosses",
+      "key": "boss_groups",
+      "name": "Boss groups",
       "type": "string",
       "default": "",
       "max_length": 400,
       "section": "Dev settings",
-      "description": "Dev option, ignored unless Enable dev options is on. Filled in by the mod: the bosses it saw beaten (planet, or planet.boss), for the rematch prompt. A rematch takes his off again.",
+      "description": "Filled in by the mod: a boss's own object group in the level (planet or planet.boss, then the group), learned when he is first beaten, for bosses it doesn't know yet. Whether he is beaten is read from your save, so the rematch prompt follows the save you play.",
       "multiplayer": "own"
     },
     {
