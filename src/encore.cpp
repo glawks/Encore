@@ -113,7 +113,7 @@ constexpr Boss kBosses[] = {
     {1, 1, 2702, "Swamp Monster I", false, false, -1},
     {1, 2, 2644, "Swamp Monster II", true, true, 3},    // L01_003C09C0: reads and marks its group
     {3, 1, 3210, "Endako boss", true, true, -1},        // L03_003F4638 / 003F5590: reads and marks its group
-    {7, 1, 3679, "the Thief", false, true, 3},          // moby 82, group 3 (tom's log)
+    {7, 1, 3679, "the Thief", false, true, 3},          // moby 82, group 3 (tom's log); beaten: Tabora unlocked
     {16, 1, 3961, "Thug Leader", false, false, -1},     // story byte 0x83 (built-in recipe)
 };
 
@@ -748,6 +748,13 @@ void mark_beaten(int k, bool beaten_now) {
 
 bool beaten(int level, int k) {
     if (g_beaten.count(k) != 0) return true;
+    // The thief: beating her unlocks Tabora (Planet_Unlock(8)), and that stays in the save; her own
+    // group 3 is not left done after the chase (0.5.20 read it and lost her prompt). While Encore
+    // has Tabora hidden for her rematch, she is not beaten.
+    if (k == encore::key(kSiberius, 0)) {
+        const gaddr a = G(g.disc->available) + kTabora;
+        return !g_tabora.hidden && in_ram(a) && r8(a) != 0;
+    }
     if (k == encore::key(16, 0)) {
         const gaddr a = G(g.disc->story) + 0x83;
         return in_ram(a) && r8(a) != 0;
@@ -1182,6 +1189,26 @@ void dump_state() {
         line += e;
     }
     log(line);
+    if (const gaddr copy = landing_groups(); copy != 0) {
+        line = std::string(level_name(level)) + ": groups at landing (" + (g_landing.ok && g_landing.level == level ? "checked" : "unchecked") + "):";
+        for (int i = 0; i < encore::kGroupsPerLevel; ++i) {
+            char e[16];
+            std::snprintf(e, sizeof e, " %x=%02x", i, r8(copy + static_cast<gaddr>(i)));
+            line += e;
+        }
+        log(line);
+    }
+    {
+        const gaddr a = G(g.disc->available) + kTabora;
+        char e[160];
+        std::snprintf(e, sizeof e, "Tabora: on the ship's map %u, visited %u%s", r8(a), r8(a + kVisited),
+                      g_tabora.hidden ? " (hidden by Encore for the thief's rematch)" : "");
+        log(e);
+    }
+    for (int b = 1; b <= bosses_on(level); ++b) {
+        log(std::string(boss_name(level, b)) + ": " + (beaten(level, encore::key(level, b - 1)) ? "beaten" : "not beaten")
+            + " in this save, own group " + std::to_string(own_group(encore::key(level, b - 1))));
+    }
     int found = 0;
     const gaddr table = G(g.disc->mobys);
     if (in_ram(table, 12)) {
@@ -1400,4 +1427,4 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.5.20", load)
+OPENRAC_MOD_CPP("encore", "0.5.21", load)

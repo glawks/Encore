@@ -719,6 +719,41 @@ int main(int argc, char** argv) {
         CHECK(travelled == -2);  // no own moby known for him: not second-guessed
     }
 
+    // 24. The thief: beaten when Tabora is unlocked (her win's Planet_Unlock), in the save played,
+    // whatever her group 3 says; not while Encore has Tabora hidden for her rematch.
+    {
+        constexpr uint32_t TABORA = 0x1A7BC8 + 8, FLUSH = 0x189E20 + 0x22C1;
+        poke<uint8_t>(FLUSH, 0);
+        hero_at[0] = 484.10f; hero_at[1] = 227.80f; hero_at[2] = 217.20f;  // her built-in point
+        poke<uint8_t>(GROUPS + 7 * 16 + 3, 0x00);
+        poke<uint8_t>(TABORA, 0);
+        poke<uint8_t>(TABORA + 0x20, 0);
+        ++loads;
+        load_level(7);
+        tick();
+        CHECK(hud_line.empty());  // a save before her win
+        poke<uint8_t>(TABORA, 1);
+        poke<uint8_t>(TABORA + 0x20, 1);
+        ++loads;
+        load_level(7);
+        tick();
+        std::printf("  hud = %s\n", hud_line.c_str());
+        CHECK(hud_line == "Press # to fight the Thief again");
+        travelled = -2;
+        menu(5);
+        CHECK(travelled == -2 && peek<uint8_t>(FLUSH) == 1);
+        poke<uint8_t>(FLUSH, 0);
+        ++loads;
+        load_level(7, 1);
+        CHECK(peek<uint8_t>(TABORA) == 0);  // hidden for the chase
+        tick();
+        CHECK(hud_line.empty());  // her rematch is on
+        reinterpret_cast<void (*)(int32_t)>(hooks.at("rac2.planet.unlock"))(8);  // she is beaten again
+        CHECK(peek<uint8_t>(TABORA) == 1);
+        tick();
+        CHECK(hud_line == "Press # to fight the Thief again");
+    }
+
     // 16. Not while loading.
     travelled = -2;
     phase = OPENRAC_PLAY_LOADING;

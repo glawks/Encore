@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.21
+
+- Fixed (0.5.20 regression): the Siberius thief's rematch prompt never showed after a real win. 0.5.20 read her own group 3, which the chase does not leave done; 0.5.19 only showed it from the shared "beaten" list. She now counts as beaten while Tabora is unlocked (her win's Planet_Unlock), in the save played, and not while Encore has Tabora hidden for her rematch.
+- *Log story flags and bosses here* also logs the planet's groups as at landing, Tabora's map and visited bytes, and whether each of the planet's bosses is beaten in this save.
+
 ## 0.5.20
 
 - Fixed: the rematch prompt and glow showed in every save once a boss was beaten in any save. Whether a boss is beaten is now read from the save being played (the boss's own object group: Swamp Monster I 8, Swamp Monster II 3, the thief 3; Snivelak's story byte 0x83), plus kills seen since landing. Endako's group is learned at his first death (new *Boss groups* setting; the old *Beaten bosses* setting is gone).
