@@ -28,7 +28,7 @@ namespace encore {
 constexpr int kStorySize = 0x100;
 constexpr int kGroupsPerLevel = 16;
 constexpr int kCountsPerLevel = 0x400;
-constexpr int kLevels = 31;
+constexpr int kLevels = 37;  // Up Your Arsenal's; Going Commando has 31
 
 // Where Rematch now puts the hero: a spot the player chose, just before the boss.
 struct Start {
@@ -210,12 +210,20 @@ struct Snapshot {
 // Story bytes never put in a recipe: a once-per-arrival mark, and the item randomizer's tag.
 inline bool story_skipped(int off) { return off == 0xA3 || (off >= 0xC0 && off <= 0xC7); }
 
+// Up Your Arsenal's: what is not a fight's (skins 3E, C8, CB; planets visited 40 on; titanium bolts
+// spent 45; Vid-Comics 51-54; collectibles B0-BE; lines heard, items lent D6, DB, E3).
+inline bool story_skipped_rac3(int off) {
+    return off == 0x3E || (off >= 0x40 && off <= 0x47) || (off >= 0x51 && off <= 0x54) || (off >= 0xB0 && off <= 0xBE)
+           || off == 0xC8 || off == 0xCB || off == 0xD6 || off == 0xDB || off == 0xE3;
+}
+
 // What changed from `before` to `after`, as a recipe putting `before` back. With `boss_uid` (0 or
 // more) only that moby's count is taken; with -1, every count the visit raised from 0.
-inline Recipe diff(const Snapshot& before, const Snapshot& after, int boss_uid) {
+inline Recipe diff(const Snapshot& before, const Snapshot& after, int boss_uid,
+                   bool (*skipped)(int) = story_skipped) {
     Recipe r;
     for (int off = 0; off < kStorySize; ++off) {
-        if (before.story[off] != after.story[off] && !story_skipped(off)) r.story[off] = before.story[off];
+        if (before.story[off] != after.story[off] && !skipped(off)) r.story[off] = before.story[off];
     }
     for (int g = 0; g < kGroupsPerLevel; ++g) {
         if (before.groups[g] != after.groups[g]) r.groups[g] = before.groups[g];
