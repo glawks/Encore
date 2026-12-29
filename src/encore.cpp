@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Encore (native): fight Going Commando's bosses again, as often as you like (README.md).
+// Encore (native): fight Going Commando's and Up Your Arsenal's bosses again, as often as you like
+// (README.md).
 //
 // Three ways a boss is brought back, on a planet chosen in the settings or by "Rematch now":
 //   1. Recipes (recipes.hpp): as the level starts loading, the boss's progress flags are put back
@@ -11,6 +12,11 @@
 //      clears that bit just before it for the bosses' classes, so no recipe is needed for them.
 //   3. Rematch now (OpenRAC's menu, the ` key: the Encore tab): arms
 //      the planet you are on and reloads it at once with play_travel.
+//
+// Up Your Arsenal keeps the same records (story bytes, groups, kill counts, killed lists) at its own
+// addresses, so all of this serves both games. What is its own is under "Up Your Arsenal" below: a
+// boss's uid and groups are read from the level's data as it starts, and what a rematch puts back
+// is given back when the player leaves, so that a save past the boss loses nothing.
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -24,7 +30,9 @@
 #include <vector>
 
 #include "openrac/games/rac2.hpp"
+#include "openrac/games/rac3.hpp"
 #include "openrac/mod.hpp"
+#include "placed_mobys.hpp"
 #include "prompt_label.hpp"
 #include "recipes.hpp"
 
@@ -34,9 +42,12 @@ using openrac::gaddr;
 
 // ---- The game, per disc ----------------------------------------------------------------------
 
-// Addresses (NTSC-U v1.01 from rac2-decomp's names; PAL and USA v2.00 from OpenRAC's
-// port/game/rac2-<disc>/release/release_names.json and host/rac2_addresses.h).
+// Addresses. Going Commando's (NTSC-U v1.01 from rac2-decomp's names; PAL and USA v2.00 from OpenRAC's
+// port/game/rac2-<disc>/release/release_names.json and host/rac2_addresses.h). Up Your Arsenal's: rac3-decomp's
+// config/names.tsv (PAL) and config/us/names.tsv, config/us/levels/names.tsv (NTSC-U). Those in a
+// level's program are Veldin's (level 1), and move with the level loaded: ask L() for them.
 struct Disc {
+    const char* game;
     const char* version;
     gaddr story;   // g_game_flag_table, 256 bytes (save chunk 5)
     gaddr map;     // g_current_map_index, i32
@@ -49,13 +60,26 @@ struct Disc {
     gaddr owned;       // g_item_owned_flags: a byte by item number
     gaddr available;   // g_abLevelAvailableFlags: a byte by level, on the ship's map (+0x20: visited markers)
     gaddr landing;     // g_class_l00_flags_table, in level 0's program: the planet's 16 group bytes as at its
-                       // last full load (relocate_level from level 0 to the program loaded now)
+                       // last full load (relocate_level to the program loaded now)
+    int level_program;    // the level whose program the level addresses are from
+    bool level_globals;   // mobys, killed and checkpoint are in the level's program too
+    gaddr packed;         // where the level's packed gameplay file was read, a pointer (0: not used)
+    // From `hero`: his move this tick, the vehicle that drives him, and the byte that makes the level
+    // loop make the level again in place.
+    gaddr velocity, vehicle, flush;
 };
 
 constexpr Disc kDiscs[] = {
-    {"ntsc", 0x001395B8u, 0x001A79F0u, 0x0019B2E8u, 0x0019B4A8u, 0x001B1B5Cu, 0x00189EA0u, 0x00210D40u, 0x002119B0u, 0x001A7AF8u, 0x001A7BC8u, 0x001B1CE0u},
-    {"pal", 0x00139638u, 0x001A7A78u, 0x0019B368u, 0x0019B528u, 0x001B1B5Cu, 0x00189F20u, 0x00210D70u, 0x002119E0u, 0x001A7B80u, 0x001A7C50u, 0x001B1CE0u},
-    {"ntsc2", 0x001395B8u, 0x001A79F8u, 0x0019B2E8u, 0x0019B4A8u, 0x001B1ADCu, 0x00189EA0u, 0x00210CF0u, 0x00211960u, 0x001A7B00u, 0x001A7BD0u, 0x001B1C60u},
+    {"rac2", "ntsc", 0x001395B8u, 0x001A79F0u, 0x0019B2E8u, 0x0019B4A8u, 0x001B1B5Cu, 0x00189EA0u, 0x00210D40u, 0x002119B0u, 0x001A7AF8u, 0x001A7BC8u, 0x001B1CE0u,
+     0, false, 0, 0xE0, 0x2234, 0x2241},
+    {"rac2", "pal", 0x00139638u, 0x001A7A78u, 0x0019B368u, 0x0019B528u, 0x001B1B5Cu, 0x00189F20u, 0x00210D70u, 0x002119E0u, 0x001A7B80u, 0x001A7C50u, 0x001B1CE0u,
+     0, false, 0, 0xE0, 0x2234, 0x2241},
+    {"rac2", "ntsc2", 0x001395B8u, 0x001A79F8u, 0x0019B2E8u, 0x0019B4A8u, 0x001B1ADCu, 0x00189EA0u, 0x00210CF0u, 0x00211960u, 0x001A7B00u, 0x001A7BD0u, 0x001B1C60u,
+     0, false, 0, 0xE0, 0x2234, 0x2241},
+    {"rac3", "pal", 0x001426E0u, 0x001D545Cu, 0x001BBC40u, 0x001BBE90u, 0x001E001Cu, 0x001A4C60u, 0x00236B90u, 0x00237800u, 0, 0, 0x001DFE80u,
+     1, true, 0x001D4B54u, 0x90, 0x1960, 0x2572},
+    {"rac3", "ntsc", 0x001426E0u, 0x001D545Cu, 0x001BBC40u, 0x001BBE90u, 0x001E009Cu, 0x001A4C60u, 0x00236C10u, 0x00237880u, 0, 0, 0x001DFF00u,
+     1, true, 0x001D4B54u, 0x90, 0x1960, 0x2572},
 };
 
 constexpr gaddr kMobySize = 0x100;
@@ -64,19 +88,15 @@ constexpr gaddr kMobyGroup = 0xB0;  // u8, its object group, 0xFF none
 constexpr gaddr kMobyUid = 0xB2;    // i16
 constexpr gaddr kMobyClass = 0xAA;  // u16
 
-// The hero's struct, from g_heroPos (OpenRAC's rac2 play.c): rotation (z the yaw), the tick's move,
-// and a vehicle that drives him.
+// The hero's rotation (z the yaw), from his position.
 constexpr gaddr kHeroRot = 0x10;
-constexpr gaddr kHeroVelocity = 0xE0;
-constexpr gaddr kHeroVehicle = 0x2234;
-constexpr gaddr kHeroFlush = 0x2241;
 // In the killed tables (level_capture_checkpoint_state): the bytes by uid, and the checkpoint's
 // active word, respawn position and rotation.
 constexpr gaddr kKilled = 0x464;
 constexpr int kKilledCount = 0x7FF;
 constexpr gaddr kCheckpointActive = 0x00;
 constexpr gaddr kCheckpointPos = 0x10;
-constexpr gaddr kCheckpointRot = 0x20;  // g_hero_state + 0x22C1: the level loop reloads in place
+constexpr gaddr kCheckpointRot = 0x20;
 
 // Built in. Snivelak: proven by OpenRAC's save editor (story byte 0x83, 2 = beaten).
 // Left out on purpose (tom, 0.5.4): Dobbo's and Damosel Orbit's giant Clank fights (repeatable in
@@ -90,6 +110,18 @@ constexpr const char* kBuiltinRecipes =
     "3:s0a=00,s0b=00,s0d=00,g4=00,g5=00,g8=00,gb=00,n6,n4f,ncb,ncc,nce,n105,n10b,n10c,n10d,n10e,n10f,n110,n111,n112,n115,n116,n11b,n11c,n11d,n11e,n11f,n120,n121,n122,n123,n124,n125,n126,n127,n165,n1bf,n1c0,n1c2,n1c3,n1c4,n1c5,n1c6,n1c7,n1c8,n1c9,n1ca,n1cb,n1cc,n1cd,n1ce,n1cf,n1d5,n207,n20a,n20b,n20c,n20d,n215,n216,n217,n218,n219,n21a,n21b,n21c,n21d,n21e,n21f,n220,n22a,n22b,n22c,n22d,n22e,n22f,n230,n231,n232,n233,n234,n235,n4f7,n4fc,n4fd,n5a4,n5a5,n620,p433.95/374.98/155.00/-0.884,r437.10/371.40/155.00;"
     "7:s72=00,s9c=04,g0=00,g1=00,g3=00,g4=00,n52,p312.71/746.74/210.00/-1.564,r484.10/227.80/217.20;"
     "16:s83=00,s99=04,n86,n9b,n9c,n9d,n9e,n9f,na0,na1,na2,na3,na4,p633.40/521.31/100.00/-2.923,r339.00/298.60/106.00";
+
+// Up Your Arsenal's: the story bytes each win sets (the bosses' code in rac3-decomp), put back to
+// none. Their groups and kill counts are not here: Encore reads them from the level's data.
+//   Florana 05-07 the fight's steps; Tyhrranosis 3c its stage, 3d won; Kerwan 28 won; the final
+//   boss 2f won; Obani Draco d5 its stage, 2d won; Holostar c2 its first half over, 32 won.
+constexpr const char* kBuiltinRecipes3 =
+    "2:s05=00,s06=00,s07=00;"
+    "9:s3c=00,s3d=00;"
+    "16:s28=00;"
+    "20:s2f=00;"
+    "21:s2d=00,sd5=00;"
+    "23:s32=00,sc2=00";
 
 // Boss classes per level (rac2-decomp docs/game/moby-dispatch.tsv and the bosses' update code).
 // A first update of one is where its group bit is cleared; a death of one starts learning.
@@ -106,6 +138,9 @@ struct Boss {
     // group when known (from the death logs), else -1: learned at his first death Encore sees.
     bool own;
     int group;
+    int story = -1;     // the story byte that is not 0 once he is beaten, -1 none known
+    bool last = true;   // his death ends the fight (false: more of it follows)
+    int var[2] = {-1, -1};  // Up Your Arsenal: his own variables that name more groups of the fight
 };
 
 constexpr Boss kBosses[] = {
@@ -114,39 +149,80 @@ constexpr Boss kBosses[] = {
     {1, 2, 2644, "Swamp Monster II", true, true, 3},    // L01_003C09C0: reads and marks its group
     {3, 1, 3210, "Endako boss", true, true, -1},        // L03_003F4638 / 003F5590: reads and marks its group
     {7, 1, 3679, "the Thief", false, true, 3},          // moby 82, group 3 (tom's log); beaten: Tabora unlocked
-    {16, 1, 3961, "Thug Leader", false, false, -1},     // story byte 0x83 (built-in recipe)
+    {16, 1, 3961, "Thug Leader", false, false, -1, 0x83},  // story byte 0x83 (built-in recipe)
 };
+
+// Up Your Arsenal's (rac3-decomp docs/game/levels, and each boss's update code). All are mobys the
+// level places. Left out: Annihilation Nation and the Vid-Comics (repeatable in the game).
+constexpr Boss kBosses3[] = {
+    {2, 1, 5835, "Qwark", false, true, -1, 0x07, false},   // florana_thrower_update: two, one per half
+    {5, 1, 6675, "the Daxx gunship", false, true, -1},     // orbit_boss_update: gone while his group is done
+    {9, 1, 6623, "Momma Tyhrranoid", false, true, -1, 0x3D, true, {0xD5C, -1}},  // boss_defeat
+    {16, 1, 6666, "Giant Klunk", false, true, -1, 0x28},   // kerwan_boss_update
+    {16, 1, 7475, "Giant Klunk", false, false, -1, 0x28},  // the fight's controller: over while his group is done
+    {20, 1, 6909, "Dr. Nefarious", false, true, -1, 0x2F, false},  // then the Biobliterator
+    {20, 1, 6554, "Dr. Nefarious", false, false, -1, 0x2F},
+    {20, 1, 7552, "Dr. Nefarious", false, false, -1, 0x2F, false},  // the change from one to the other
+    {21, 1, 7109, "Courtney Gears", false, true, -1, 0x2D},
+    {21, 1, 7227, "Courtney Gears", false, false, -1, 0x2D, false},  // the fight's controller
+    {23, 1, 7129, "Lot 43's boss", false, true, -1, 0x32, false},
+    {23, 1, 7016, "Lot 43's boss", false, false, -1, 0x32, false, {0x14, 0x18}},  // the controller
+};
+
+bool g_rac3 = false;  // the game played: Up Your Arsenal, else Going Commando
+
+struct BossList {
+    const Boss* first;
+    const Boss* past;
+    const Boss* begin() const { return first; }
+    const Boss* end() const { return past; }
+};
+
+BossList bosses() {
+    return g_rac3 ? BossList{std::begin(kBosses3), std::end(kBosses3)} : BossList{std::begin(kBosses), std::end(kBosses)};
+}
+
+int level_count() { return g_rac3 ? encore::kLevels : 31; }
 
 // How many bosses a planet has (at least 1), and the name of its boss `number`.
 int bosses_on(int level) {
     int n = 1;
-    for (const Boss& b : kBosses) {
+    for (const Boss& b : bosses()) {
         if (b.level == level && b.number > n) n = b.number;
     }
     return n;
 }
 
 const char* boss_name(int level, int number) {
-    for (const Boss& b : kBosses) {
+    for (const Boss& b : bosses()) {
         if (b.level == level && b.number == number) return b.name;
     }
     return "the boss";
 }
 
 const Boss* boss_of(int level, int oclass) {
-    for (const Boss& b : kBosses) {
+    for (const Boss& b : bosses()) {
         if (b.level == level && b.oclass == oclass) return &b;
     }
     return nullptr;
 }
 
 const char* level_name(int level) {
-    static const char* const names[encore::kLevels] = {
+    static const char* const names3[encore::kLevels] = {
+        nullptr, "Veldin", "Florana", "Starship Phoenix", "Marcadia", "Daxx", "Starship Phoenix (attacked)",
+        "Annihilation Nation", "Aquatos", "Tyhrranosis", "Zeldrin Starport", "Obani Moons", "Rilgar",
+        "Holostar Studios", "Koros", nullptr, "Kerwan", "Crash Site", "Aridia", "Thran Asteroid Belt",
+        "the final fight", "Obani Draco", "Mylon", "Holostar Lot 43", "Insomniac Museum", nullptr,
+        "Kerwan (Rangers)", "Aquatos Base", "Aquatos Sewers", "Tyhrranosis (Rangers)",
+        "a Vid-Comic", "a Vid-Comic", "a Vid-Comic", "a Vid-Comic", "a Vid-Comic", "a Vid-Comic", "a Vid-Comic",
+    };
+    static const char* const names2[encore::kLevels] = {
         "Aranos", "Oozla", "Maktar Nebula", "Endako", "Barlow", "Feltzin System", "Notak", "Siberius",
         "Tabora", "Dobbo", "Hrugis Cloud", "Joba", "Todano", "Boldan", "Aranos Prison", "Gorn",
         "Snivelak", "Smolg", "Damosel", "Grelbin", "Yeedil", nullptr, "Dobbo Orbit", "Damosel Orbit",
         "Ship Shack", "Wupash Nebula", "Jamming Array", nullptr, nullptr, nullptr, "Insomniac Museum",
     };
+    const char* const* names = g_rac3 ? names3 : names2;
     return level >= 0 && level < encore::kLevels && names[level] != nullptr ? names[level] : "a level";
 }
 
@@ -208,6 +284,8 @@ struct State {
     int check_frames = 0;          // frames of play since the restart
     long check_tick = 0;           // when the restart ran
 
+    long won_tick = -1;            // when the fight's last death was recorded: the save is given back a while after
+
     long notice_until = -1;
 };
 
@@ -229,17 +307,31 @@ bool in_ram(gaddr a, gaddr size = 1) { return a < kRamSize && size <= kRamSize -
 // address from the decompilation must be asked for each time, never used as it is.
 gaddr G(gaddr symbol) { return g.mod->relocate(symbol); }
 
+// The same for the globals that are the level program's in Up Your Arsenal (Disc::level_globals).
+gaddr L(gaddr symbol) {
+    return g.disc->level_globals ? g.mod->relocate_level(g.disc->level_program, symbol) : G(symbol);
+}
+
 std::uint8_t r8(gaddr a) { return in_ram(a) ? mem().read<std::uint8_t>(a) : 0; }
 void w8(gaddr a, std::uint8_t v) {
     if (in_ram(a)) mem().write<std::uint8_t>(a, v);
 }
+
+// Whether a vehicle drives the hero at `pos`: a flag, or in Up Your Arsenal its moby's address.
+bool riding(gaddr pos) {
+    const gaddr a = pos + g.disc->vehicle;
+    return g_rac3 ? in_ram(a, 4) && mem().read<std::uint32_t>(a) != 0 : r8(a) != 0;
+}
+
+// A setting that names planets by number has one of its own for each game.
+std::string per_game(const char* key) { return std::string(key) + (g_rac3 ? "_rac3" : ""); }
 
 // The launcher's settings are all dev options, ignored unless "Enable dev options" is on: a
 // player can't turn on a landing reset, auto-learning or the detailed log by mistake (tom, 0.5.16).
 bool dev() { return g.mod->setting<bool>("dev"); }
 bool verbose() { return dev() && g.mod->setting<bool>("verbose"); }
 bool learning() { return dev() && g.mod->setting<bool>("learn"); }
-std::string rematch_setting() { return dev() ? g.mod->setting<std::string>("rematch") : std::string("off"); }
+std::string rematch_setting() { return dev() ? g.mod->setting<std::string>(per_game("rematch").c_str()) : std::string("off"); }
 
 void log(const std::string& text) { g.mod->info(text); }
 
@@ -262,7 +354,7 @@ bool rematch_wanted(int level) {
     return choice == std::to_string(level);
 }
 
-void load_learned() { g.learned = encore::parse(g.mod->setting<std::string>("learned")); }
+void load_learned() { g.learned = encore::parse(g.mod->setting<std::string>(per_game("learned").c_str())); }
 
 // The boss Rematch now brings back on a level, and its recipes' key.
 int chosen_boss(int level) {
@@ -280,6 +372,21 @@ const encore::Start* start_of(int k) {
 
 // ---- Recipes ---------------------------------------------------------------------------------
 
+// Up Your Arsenal: what a rematch changed in the save's records, by table and place in it, as it was
+// before. Given back when the player leaves the level or has won again (restore_progress).
+enum class Table { story, groups, counts };
+std::map<std::pair<Table, int>, std::uint8_t> g_changed;
+
+gaddr table_of(Table t) {
+    return G(t == Table::story ? g.disc->story : t == Table::groups ? g.disc->groups : g.disc->counts);
+}
+
+void put_back(Table t, int at, std::uint8_t value) {
+    const gaddr a = table_of(t) + static_cast<gaddr>(at);
+    if (g_rac3) g_changed.emplace(std::make_pair(t, at), r8(a));  // the first, the player's own, stays
+    w8(a, value);
+}
+
 int apply(int level, const encore::Recipe& recipe) {
     int n = 0;
     char line[96];
@@ -287,7 +394,7 @@ int apply(int level, const encore::Recipe& recipe) {
         const gaddr a = G(g.disc->story) + static_cast<gaddr>(off);
         const std::uint8_t was = r8(a);
         if (was == value) continue;
-        w8(a, value);
+        put_back(Table::story, off, value);
         ++n;
         if (verbose()) {
             std::snprintf(line, sizeof line, "%s: story byte 0x%02X %u -> %u", level_name(level), off, was, value);
@@ -298,7 +405,7 @@ int apply(int level, const encore::Recipe& recipe) {
         const gaddr a = G(g.disc->groups) + static_cast<gaddr>(level * encore::kGroupsPerLevel + group);
         const std::uint8_t was = r8(a);
         if (was == value) continue;
-        w8(a, value);
+        put_back(Table::groups, level * encore::kGroupsPerLevel + group, value);
         ++n;
         if (verbose()) {
             std::snprintf(line, sizeof line, "%s: group %d 0x%02X -> 0x%02X", level_name(level), group, was, value);
@@ -310,7 +417,7 @@ int apply(int level, const encore::Recipe& recipe) {
         const std::uint8_t was = r8(a);
         const std::uint8_t now = encore::clear_count(was, (uid & 1) != 0);
         if (was == now) continue;
-        w8(a, now);
+        put_back(Table::counts, level * encore::kCountsPerLevel + (uid >> 1), now);
         ++n;
         if (verbose()) {
             std::snprintf(line, sizeof line, "%s: moby %d's count cleared", level_name(level), uid);
@@ -318,6 +425,102 @@ int apply(int level, const encore::Recipe& recipe) {
         }
     }
     return n;
+}
+
+// ---- Up Your Arsenal: the level's own data, and the save given back -------------------------------
+
+// The planet a rematch asked for on `level` is fought on. Holostar's boss is Clank's, on the film set
+// (level 23); the player who has beaten it lands on Ratchet's part (13).
+constexpr int kHolostar = 13;
+constexpr int kLot43 = 23;
+int rematch_level(int level) { return g_rac3 && level == kHolostar ? kLot43 : level; }
+
+// Each boss of the level loaded, by key, as the level's data places his mobys: their uids, and the
+// groups the fight is kept by (theirs, and those their variables name).
+struct Placed {
+    std::set<int> uids, groups;
+    int own = -1;  // the boss's own group
+};
+std::map<int, Placed> g_placed;
+int g_placed_level = -1;
+
+const Placed* placed_of(int k) {
+    if (encore::key_level(k) != g_placed_level) return nullptr;
+    const auto it = g_placed.find(k);
+    return it == g_placed.end() ? nullptr : &it->second;
+}
+
+// As a level starts, before it makes its mobys: its packed gameplay file is still in memory.
+void read_placed(int level) {
+    g_placed.clear();
+    g_placed_level = level;
+    if (g.disc->packed == 0) return;
+    if (std::none_of(bosses().begin(), bosses().end(), [level](const Boss& b) { return b.level == level; })) return;
+    const gaddr pointer = G(g.disc->packed);
+    const gaddr at = in_ram(pointer, 4) ? mem().read<std::uint32_t>(pointer) : 0;
+    encore::Bytes file;
+    std::vector<encore::PlacedMoby> placed;
+    if (at == 0 || !in_ram(at) || !encore::wad_unpack(static_cast<const std::uint8_t*>(mem().pointer(at)), kRamSize - at, file)
+        || !encore::placed_mobys(file, placed)) {
+        g.mod->warn(std::string(level_name(level)) + ": the level's data could not be read, so its boss's "
+                    "groups are only known once Encore has seen him beaten");
+        return;
+    }
+    const auto usable = [](int group) { return group >= 0 && group < encore::kGroupsPerLevel; };
+    for (const encore::PlacedMoby& m : placed) {
+        const Boss* b = boss_of(level, m.oclass);
+        if (b == nullptr) continue;
+        Placed& p = g_placed[encore::key(level, b->number - 1)];
+        if (m.uid >= 0 && m.uid < encore::kCountsPerLevel * 2) p.uids.insert(m.uid);
+        if (usable(m.group)) {
+            p.groups.insert(m.group);
+            if (b->own) p.own = m.group;
+        }
+        std::string more;
+        for (const int offset : b->var) {
+            const int group = offset < 0 ? -1 : encore::placed_var(file, m, static_cast<std::size_t>(offset));
+            if (!usable(group)) continue;
+            p.groups.insert(group);
+            more += ", and group " + std::to_string(group);
+        }
+        log(std::string(level_name(level)) + ": " + b->name + " is moby " + std::to_string(m.uid) + " (class "
+            + std::to_string(m.oclass) + "), group " + std::to_string(m.group) + ", flags " + std::to_string(m.flags) + more);
+    }
+}
+
+// Puts the groups and kill counts of a boss's mobys back to none. Returns how many changed.
+int reset_placed(int level, int k) {
+    const Placed* p = placed_of(k);
+    if (p == nullptr) return 0;
+    encore::Recipe recipe;
+    for (const int group : p->groups) recipe.groups[group] = 0;
+    recipe.counts = p->uids;
+    return apply(level, recipe);
+}
+
+// Gives the save back what the rematch took from it, keeping what the player did since: a win or a
+// kill recorded before the rematch stands again, nothing new is undone.
+void restore_progress(const char* why) {
+    if (g_changed.empty()) return;
+    int n = 0;
+    for (const auto& [place, was] : g_changed) {
+        const gaddr a = table_of(place.first) + static_cast<gaddr>(place.second);
+        const std::uint8_t now = r8(a);
+        std::uint8_t to = now;
+        if (place.first == Table::story) {
+            if (was != 0) to = was;
+        } else if (place.first == Table::groups) {
+            to = static_cast<std::uint8_t>(now | was);
+        } else {
+            if ((now & 0x07) == 0) to = static_cast<std::uint8_t>(to | (was & 0x07));
+            if ((now & 0x70) == 0) to = static_cast<std::uint8_t>(to | (was & 0x70));
+        }
+        if (to == now) continue;
+        w8(a, to);
+        ++n;
+    }
+    g_changed.clear();
+    if (n > 0) log("the save's progress is as before the rematch (" + std::string(why) + ", " + std::to_string(n) + " flags)");
 }
 
 // ---- Siberius and Tabora ---------------------------------------------------------------------
@@ -362,7 +565,7 @@ void mark_beaten(int k, bool beaten_now);  // the rematch prompt's memory (below
 int own_group(int k);                      // a boss's own object group, -1 unknown (below)
 
 void reset_level(int level, int boss) {
-    if (level == kSiberius && boss <= 1) hide_tabora();
+    if (!g_rac3 && level == kSiberius && boss <= 1) hide_tabora();
     for (int b = 1; b <= bosses_on(level); ++b) {
         if (boss == 0 || boss == b) mark_beaten(encore::key(level, b - 1), false);
     }
@@ -372,6 +575,9 @@ void reset_level(int level, int boss) {
             if (encore::key_level(k) != level || (boss > 0 && encore::key_boss(k) != boss - 1)) continue;
             n += apply(level, recipe);
         }
+    }
+    for (int b = 1; b <= bosses_on(level); ++b) {
+        if (boss == 0 || boss == b) n += reset_placed(level, encore::key(level, b - 1));
     }
     if (n > 0) {
         log(std::string(level_name(level)) + ": " + (boss > 0 ? boss_name(level, boss) : "bosses")
@@ -398,7 +604,7 @@ void learn(const char* reason) {
     if (!g.have_arrival) return;
     const int level = g.arrival.level;
     const encore::Snapshot now = snapshot(level);
-    const encore::Recipe found = encore::diff(g.arrival, now, g.boss_uid);
+    const encore::Recipe found = encore::diff(g.arrival, now, g.boss_uid, g_rac3 ? encore::story_skipped_rac3 : encore::story_skipped);
     const int k = encore::key(level, g.learn_boss - 1);
     encore::Recipe& recipe = g.learned[k];
     const int added = encore::merge(recipe, found);
@@ -410,7 +616,7 @@ void learn(const char* reason) {
         return;
     }
     const std::string text = encore::serialize(g.learned);
-    if (g.mod->set_setting("learned", text)) {
+    if (g.mod->set_setting(per_game("learned").c_str(), text)) {
         notice(std::string(level_name(level)) + ": " + boss_name(level, g.learn_boss) + " learned ("
                + std::to_string(added) + " flags)");
     } else {
@@ -433,8 +639,12 @@ int unkill_bosses(int k) {
         for (const auto& [group, value] : it->second.groups) groups.insert(group);
         uids.insert(it->second.counts.begin(), it->second.counts.end());
     }
+    if (const Placed* p = placed_of(k)) {
+        groups.insert(p->groups.begin(), p->groups.end());
+        uids.insert(p->uids.begin(), p->uids.end());
+    }
     int n = 0;
-    for (const gaddr table : {G(g.disc->killed), G(g.disc->checkpoint)}) {
+    for (const gaddr table : {L(g.disc->killed), L(g.disc->checkpoint)}) {
         const gaddr list = table + kKilled;
         if (!in_ram(list, kKilledCount)) continue;
         for (int uid = 0; uid < kKilledCount; ++uid) {
@@ -467,7 +677,7 @@ struct Landing {
 
 gaddr landing_groups() {
     if (g.disc->landing == 0) return 0;
-    const gaddr a = g.mod->relocate_level(0, g.disc->landing);
+    const gaddr a = g.mod->relocate_level(g.disc->level_program, g.disc->landing);
     return in_ram(a, encore::kGroupsPerLevel) ? a : 0;
 }
 
@@ -493,6 +703,7 @@ std::set<int> groups_of(int k) {
         for (const auto& [group, value] : it->second.groups) groups.insert(group);
     }
     if (const int own = own_group(k); own >= 0) groups.insert(own);
+    if (const Placed* p = placed_of(k)) groups.insert(p->groups.begin(), p->groups.end());
     return groups;
 }
 
@@ -523,9 +734,9 @@ int refresh_landing(int level, int k) {
 // -1 when Encore can't tell (no own moby known for him, or no table).
 int boss_in_table(int level, int number) {
     bool known = false;
-    for (const Boss& b : kBosses) known = known || (b.level == level && b.own && (number == 0 || b.number == number));
+    for (const Boss& b : bosses()) known = known || (b.level == level && b.own && (number == 0 || b.number == number));
     if (!known) return -1;
-    const gaddr table = G(g.disc->mobys);
+    const gaddr table = L(g.disc->mobys);
     if (!in_ram(table, 12)) return -1;
     const gaddr base = mem().read<std::uint32_t>(table);
     const gaddr end = mem().read<std::uint32_t>(table + 8);
@@ -540,7 +751,7 @@ int boss_in_table(int level, int number) {
 // Quick rematch with a start: the checkpoint's respawn point moved there, so the game itself puts
 // him on it. False with no checkpoint yet this visit.
 bool move_checkpoint(const encore::Start& st) {
-    const gaddr cp = G(g.disc->checkpoint);
+    const gaddr cp = L(g.disc->checkpoint);
     if (!in_ram(cp, kKilled) || mem().read<std::int32_t>(cp + kCheckpointActive) == 0) return false;
     auto m = mem();
     m.write<float>(cp + kCheckpointPos, st.x);
@@ -553,13 +764,16 @@ bool move_checkpoint(const encore::Start& st) {
 // Rematch now. `quick`: no travel, the level made again in place as after a death (the level loop
 // reloads when the hero's flush byte is set: hero_record_play_counters' last step, without its
 // death counts or fade), so no landing and no in-between level.
+void begin_visit(int level, bool forced, int forced_boss);  // the resets of a landing (below)
+
 void rematch_now(bool quick) {
+    if (rematch_level(current_level()) != current_level()) quick = false;  // fought on another level
     const openrac_play_status status = g.mod->play_status();
     // Where Encore can't put the landing's copy of the groups right, a restart in place may leave the
     // boss out: the planet is loaded again instead.
     if (quick && status.phase == OPENRAC_PLAY_PLAYING) {
         const int here = current_level();
-        if (here >= 0 && here < encore::kLevels && landing_unknown(here, chosen_key(here))) {
+        if (here >= 0 && here < level_count() && landing_unknown(here, chosen_key(here))) {
             log(std::string(level_name(here)) + ": the landing's copy of the groups can't be checked here, so "
                 + boss_name(here, chosen_boss(here)) + "'s rematch reloads the planet");
             quick = false;
@@ -572,11 +786,10 @@ void rematch_now(bool quick) {
                      : "Rematch: not while the level is loading");
         return;
     }
-    const int level = current_level();
-    if (level < 0 || level >= encore::kLevels) return;
+    const int level = rematch_level(current_level());
+    if (level < 0 || level >= level_count()) return;
     const gaddr pos = G(g.disc->hero);
-    if (quick && (!in_ram(pos - 0x80, 0x80 + kHeroFlush + 1) || r8(pos + kHeroVehicle) != 0
-                  || r8(pos + kHeroFlush) != 0)) {
+    if (quick && (!in_ram(pos - 0x80, 0x80 + g.disc->flush + 1) || riding(pos) || r8(pos + g.disc->flush) != 0)) {
         notice("Quick rematch: not now (on a ride, or the level is already restarting)");
         return;
     }
@@ -593,7 +806,10 @@ void rematch_now(bool quick) {
         const int unkilled = unkill_bosses(chosen_key(level));
         const encore::Start* st = start_of(chosen_key(level));
         placed_by_game = st != nullptr && move_checkpoint(*st);
-        w8(pos + kHeroFlush, 1);
+        // Up Your Arsenal's restart in place runs no hook point: the resets are done now, and
+        // check_restart sees it happen.
+        if (g_rac3) begin_visit(level, true, g.force_boss);
+        w8(pos + g.disc->flush, 1);
         g.quick_tick = g.tick;
         log(std::string(level_name(level)) + ": quick rematch (" + boss_name(level, chosen_boss(level))
             + "), the level made again in place ("
@@ -629,14 +845,14 @@ void rematch_now(bool quick) {
 // ---- Rematch start ---------------------------------------------------------------------------
 
 void save_learned(const std::string& what) {
-    if (!g.mod->set_setting("learned", encore::serialize(g.learned))) {
+    if (!g.mod->set_setting(per_game("learned").c_str(), encore::serialize(g.learned))) {
         g.mod->warn(what + " but could not save it (the setting may be too long)");
     }
 }
 
 void set_start() {
     const int level = current_level();
-    if (level < 0 || level >= encore::kLevels) return;
+    if (level < 0 || level >= level_count()) return;
     openrac_pose pose;
     if (!g.mod->hero_pose(pose)) {
         notice("Rematch start: Ratchet is not in the level");
@@ -703,7 +919,7 @@ std::string key_text(int k) {
 // the level data's, the same in every save.
 void load_boss_groups() {
     g_learned_groups.clear();
-    const std::string text = g.mod->setting<std::string>("boss_groups");
+    const std::string text = g.mod->setting<std::string>(per_game("boss_groups").c_str());
     std::size_t at = 0;
     while (at <= text.size()) {
         const std::size_t end = std::min(text.find(',', at), text.size());
@@ -716,7 +932,7 @@ void load_boss_groups() {
         if (*stop == '.') boss = std::strtol(stop + 1, &stop, 10);
         if (*stop != ':') continue;
         const long group = std::strtol(stop + 1, &stop, 10);
-        if (*stop != 0 || level < 0 || level >= encore::kLevels || boss < 1 || boss > 9 || group < 0
+        if (*stop != 0 || level < 0 || level >= level_count() || boss < 1 || boss > 9 || group < 0
             || group >= encore::kGroupsPerLevel) {
             continue;
         }
@@ -729,12 +945,13 @@ void save_boss_groups() {
     for (const auto& [k, group] : g_learned_groups) {
         text += (text.empty() ? "" : ",") + key_text(k) + ":" + std::to_string(group);
     }
-    g.mod->set_setting("boss_groups", text);
+    g.mod->set_setting(per_game("boss_groups").c_str(), text);
 }
 
-// A boss's own object group: built in, else learned; -1 unknown.
+// A boss's own object group: from the level's data or built in, else learned; -1 unknown.
 int own_group(int k) {
-    for (const Boss& b : kBosses) {
+    if (const Placed* p = placed_of(k); p != nullptr && p->own >= 0) return p->own;
+    for (const Boss& b : bosses()) {
         if (b.own && b.group >= 0 && encore::key(b.level, b.number - 1) == k) return b.group;
     }
     auto it = g_learned_groups.find(k);
@@ -751,12 +968,13 @@ bool beaten(int level, int k) {
     // The thief: beating her unlocks Tabora (Planet_Unlock(8)), and that stays in the save; her own
     // group 3 is not left done after the chase (0.5.20 read it and lost her prompt). While Encore
     // has Tabora hidden for her rematch, she is not beaten.
-    if (k == encore::key(kSiberius, 0)) {
+    if (!g_rac3 && k == encore::key(kSiberius, 0)) {
         const gaddr a = G(g.disc->available) + kTabora;
         return !g_tabora.hidden && in_ram(a) && r8(a) != 0;
     }
-    if (k == encore::key(16, 0)) {
-        const gaddr a = G(g.disc->story) + 0x83;
+    for (const Boss& b : bosses()) {
+        if (b.story < 0 || encore::key(b.level, b.number - 1) != k) continue;
+        const gaddr a = G(g.disc->story) + static_cast<gaddr>(b.story);
         return in_ram(a) && r8(a) != 0;
     }
     const int group = own_group(k);
@@ -841,7 +1059,7 @@ void update_glow(int level, const openrac_play_status& status) {
         g_glow = Glow{};
         g_glow.loads = status.loads;
     }
-    if (level < 0 || level >= encore::kLevels || status.phase != OPENRAC_PLAY_PLAYING) return;
+    if (level < 0 || level >= level_count() || status.phase != OPENRAC_PLAY_PLAYING) return;
     for (int b = 1; b <= bosses_on(level); ++b) {
         const int k = encore::key(level, b - 1);
         const encore::Start* pt = point_of(k);
@@ -892,7 +1110,7 @@ void update_prompt() {
     const openrac_play_status status = g.mod->play_status();
     openrac_pose pose;
     int found = -1;
-    if (level >= 0 && level < encore::kLevels && status.phase == OPENRAC_PLAY_PLAYING
+    if (level >= 0 && level < level_count() && status.phase == OPENRAC_PLAY_PLAYING
         && g.mod->hero_pose(pose)) {
         for (int b = 1; b <= bosses_on(level) && found < 0; ++b) {
             const int k = encore::key(level, b - 1);
@@ -928,7 +1146,7 @@ void on_pad(int port, std::uint8_t* report, int size) {
 
 void set_point() {
     const int level = current_level();
-    if (level < 0 || level >= encore::kLevels) return;
+    if (level < 0 || level >= level_count()) return;
     openrac_pose pose;
     if (!g.mod->hero_pose(pose)) {
         notice("Rematch point: Ratchet is not in the level");
@@ -964,13 +1182,13 @@ void clear_point() {
 bool write_hero(const encore::Start& st) {
     const gaddr pos = G(g.disc->hero);
     const gaddr base = pos - 0x80;
-    if (!in_ram(base, 0x80 + kHeroVehicle + 1) || r8(pos + kHeroVehicle) != 0) return false;
+    if (!in_ram(base, 0x80 + g.disc->vehicle + 4) || riding(pos)) return false;
     auto m = mem();
     m.write<float>(pos, st.x);
     m.write<float>(pos + 4, st.y);
     m.write<float>(pos + 8, st.z);
     m.write<float>(pos + kHeroRot + 8, st.yaw);
-    for (gaddr i = 0; i < 3; ++i) m.write<float>(pos + kHeroVelocity + 4 * i, 0.0f);
+    for (gaddr i = 0; i < 3; ++i) m.write<float>(pos + g.disc->velocity + 4 * i, 0.0f);
     return true;
 }
 
@@ -1040,9 +1258,18 @@ void check_quick_rematch() {
 
 // ---- Hooks -----------------------------------------------------------------------------------
 
+// After a quick rematch's restart: checked once the boss could be there. If the restart in place still
+// left him out, the planet is loaded.
+void watch_restart(int level, int boss) {
+    g.check_level = level;
+    g.check_boss = boss;
+    g.check_frames = 0;
+    g.check_tick = g.tick;
+}
+
 void before_level_load(int resume) {
     const int level = current_level();
-    if (level < 0 || level >= encore::kLevels) return;
+    if (level < 0 || level >= level_count()) return;
 
     if ((g.learn_pending || g.boss_seen_tick >= 0) && g.have_arrival && learning()) {
         learn("on leaving");
@@ -1052,7 +1279,7 @@ void before_level_load(int resume) {
     g.prompt_key = -1;  // the HUD's lines go with the level
     if (g_label_ready) g_label.show("");
     g_prompt_up = false;
-    if (level != kSiberius) show_tabora("left Siberius");
+    if (!g_rac3 && level != kSiberius) show_tabora("left Siberius");
     const bool forced = g.force_level == level;
     const int forced_boss = g.force_boss;
     const bool quick = forced && g.quick_tick >= 0;
@@ -1067,6 +1294,14 @@ void before_level_load(int resume) {
     // A new landing, maybe in another save: what Encore saw die before is not this game's.
     if (!forced) g_beaten.clear();
 
+    begin_visit(level, forced, forced_boss);
+    if (quick) watch_restart(level, forced_boss);
+}
+
+// The resets of a landing, or of a restart in place for a rematch (`forced`: of `forced_boss`, 0 every
+// one), and where learning starts from.
+void begin_visit(int level, bool forced, int forced_boss) {
+    g.won_tick = -1;
     g.armed_level = -1;
     g.armed_boss = 0;
     g.gated.clear();
@@ -1083,14 +1318,6 @@ void before_level_load(int resume) {
         }
         if (n > 0 && verbose()) log(std::string(level_name(level)) + ": " + std::to_string(n) + " groups put back in the landing's copy");
     }
-    if (quick) {
-        // Checked once he could be there: if the restart in place still left him out, the planet is loaded.
-        g.check_level = level;
-        g.check_boss = forced_boss;
-        g.check_frames = 0;
-        g.check_tick = g.tick;
-    }
-
     g.arrival = snapshot(level);
     g.have_arrival = true;
     g.boss_uid = -1;
@@ -1099,10 +1326,61 @@ void before_level_load(int resume) {
     g.learn_boss = chosen_boss(level);
 }
 
+// Up Your Arsenal. The way out of a level (Level_Load, only when the player travels): what the visit
+// taught is learned, and the save gets back what a rematch took. level_current is still this level.
+bool g_left = false;           // the level was left by travel, so the save is the same
+bool g_landing_check = false;  // the landing's copy of the groups waits to be checked
+
+void leave_level() {
+    if ((g.learn_pending || g.boss_seen_tick >= 0) && g.have_arrival && learning()) learn("on leaving");
+    g.learn_pending = false;
+    g.boss_seen_tick = -1;
+    restore_progress("left the level");
+    g_left = true;
+}
+
+// A level's program starts (Level_GiveItems, in every full load and only then), before it copies the
+// landing's groups and makes its mobys.
+void enter_level() {
+    if (!g_left) {  // from the title: another game may have been loaded, and nothing of this one's is its
+        g.learn_pending = false;
+        g.boss_seen_tick = -1;
+        g_changed.clear();
+    }
+    g_left = false;
+    g_landing = Landing{};
+    g.quick_tick = -1;
+    const int level = current_level();
+    if (level < 0 || level >= level_count()) return;
+    read_placed(level);
+    before_level_load(0);
+    g_landing_check = true;
+}
+
+// Each tick: the landing's copy checked once the level has made it, and a restart asked for by a quick
+// rematch seen (the game clears the hero's whole struct in it, the request too).
+void check_restart() {
+    const int level = current_level();
+    if (g_landing_check && level >= 0 && level < level_count()) {
+        const std::uint32_t phase = g.mod->play_status().phase;
+        if (phase == OPENRAC_PLAY_PLAYING || phase == OPENRAC_PLAY_SCENE || phase == OPENRAC_PLAY_MENU) {
+            g_landing_check = false;
+            check_landing(level);
+        }
+    }
+    if (g.quick_tick < 0 || r8(G(g.disc->hero) + g.disc->flush) != 0) return;
+    g.quick_tick = -1;
+    g.place_loaded = true;
+    const int boss = g.force_boss;
+    g.force_level = -1;
+    g.force_boss = 0;
+    watch_restart(level, boss);
+}
+
 // Just before a moby's first update: a boss of the armed level gets its group's "done" bit cleared.
 int moby_gate(void*, int slot, int phase) {
     if (phase != OPENRAC_MOBY_BEFORE || g.armed_level < 0 || slot < 0) return 0;
-    const gaddr table = G(g.disc->mobys);
+    const gaddr table = L(g.disc->mobys);
     if (!in_ram(table, 12)) return 0;
     const gaddr base = mem().read<std::uint32_t>(table);
     const gaddr end = mem().read<std::uint32_t>(table + 8);
@@ -1147,6 +1425,7 @@ void after_record_death(gaddr moby) {
     const int level = current_level();
     const Boss* boss = boss_of(level, mem().read<std::uint16_t>(moby + kMobyClass));
     if (boss == nullptr) return;
+    if (boss->last) g.won_tick = g.tick;
     if (g.boss_seen_tick >= 0 && boss->number == g.learn_boss) return;  // another of his mobys
     const int uid = mem().read<std::int16_t>(moby + kMobyUid);
     log(std::string(boss->name) + " beaten on " + level_name(level) + " (moby " + std::to_string(uid)
@@ -1171,7 +1450,7 @@ void after_record_death(gaddr moby) {
 // each of its boss mobys in the moby table (or that none is there).
 void dump_state() {
     const int level = current_level();
-    if (level < 0 || level >= encore::kLevels) return;
+    if (level < 0 || level >= level_count()) return;
     std::string line = std::string(level_name(level)) + ": story bytes set:";
     const gaddr story = G(g.disc->story);
     for (int i = 0; i < 256; ++i) {
@@ -1198,7 +1477,7 @@ void dump_state() {
         }
         log(line);
     }
-    {
+    if (!g_rac3) {
         const gaddr a = G(g.disc->available) + kTabora;
         char e[160];
         std::snprintf(e, sizeof e, "Tabora: on the ship's map %u, visited %u%s", r8(a), r8(a + kVisited),
@@ -1210,7 +1489,7 @@ void dump_state() {
             + " in this save, own group " + std::to_string(own_group(encore::key(level, b - 1))));
     }
     int found = 0;
-    const gaddr table = G(g.disc->mobys);
+    const gaddr table = L(g.disc->mobys);
     if (in_ram(table, 12)) {
         const gaddr base = mem().read<std::uint32_t>(table);
         const gaddr end = mem().read<std::uint32_t>(table + 8);
@@ -1233,7 +1512,7 @@ void dump_state() {
 // Chooses the planet's next boss for Rematch now, Quick rematch and the rematch start.
 void next_boss() {
     const int level = current_level();
-    if (level < 0 || level >= encore::kLevels) return;
+    if (level < 0 || level >= level_count()) return;
     const int count = bosses_on(level);
     if (count < 2) {
         notice(std::string(level_name(level)) + " has one boss: " + boss_name(level, 1));
@@ -1267,6 +1546,14 @@ void on_frame() {
         dump_state();
     }
 
+    if (g_rac3) {
+        check_restart();
+        // The game has marked the win by now: a save made from here on is whole again.
+        if (g.won_tick >= 0 && g.tick - g.won_tick >= kLearnDelay && (g.boss_seen_tick < 0 || g.learn_pending || !learning())) {
+            g.won_tick = -1;
+            restore_progress("the boss is beaten again");
+        }
+    }
     place_after_rematch();
     if (want_set_start) set_start();
     if (want_clear_start) clear_start();
@@ -1292,6 +1579,7 @@ void on_frame() {
         g.quick_tick = -1;
         g.force_level = -1;
         g.place_level = -1;
+        if (g_rac3) w8(G(g.disc->hero) + g.disc->flush, 0);
         notice("Quick rematch: the game did not restart the level; try Rematch boss now");
     }
 
@@ -1359,28 +1647,12 @@ bool swamp_monster_ii_back() {
 
 // ---- Load ------------------------------------------------------------------------------------
 
-void load(openrac::Mod& mod) {
-    if (mod.game() != "rac2") throw openrac::Error("Encore is for Going Commando");
-    for (const Disc& d : kDiscs) {
-        if (mod.version() == d.version) g.disc = &d;
-    }
-    if (g.disc == nullptr) throw openrac::Error("Encore does not know this disc: " + std::string(mod.version()));
-    if (!mod.has_play()) throw openrac::Error("Encore needs OpenRAC with mod interface 1.9 or later");
-
-    g.mod = &mod;
-    g.builtin = encore::parse(kBuiltinRecipes);
-    load_learned();
-    load_boss_groups();
-    mod.on_settings([] {
-        load_learned();
-        load_boss_groups();
-    });
-
+void hook_rac2(openrac::Mod& mod) {
     mod.hook<openrac::rac2::Level_Load>([](auto original, std::int32_t load, std::int32_t resume) {
         before_level_load(resume);
         const std::int32_t result = original(load, resume);
         const int level = current_level();
-        if (load != 0 && level >= 0 && level < encore::kLevels) check_landing(level);
+        if (load != 0 && level >= 0 && level < level_count()) check_landing(level);
         return result;
     });
     mod.hook<openrac::rac2::Moby_RecordDeath>(
@@ -1407,13 +1679,52 @@ void load(openrac::Mod& mod) {
         if (had != 0) w8(item, had);
     });
 
-
     try {
         mod.on_moby_update(&moby_gate);
     } catch (const openrac::Error& e) {
         mod.warn(std::string("no boss auto-reset (another mod has the moby update gate): ") + e.what()
                  + "; learned and built-in recipes still work");
     }
+}
+
+// No moby update gate here: the resets are done before the level makes its mobys, from its own data.
+void hook_rac3(openrac::Mod& mod) {
+    mod.hook<openrac::rac3::Level_Load>([](auto original) {
+        leave_level();
+        return original();
+    });
+    mod.hook<openrac::rac3::Level_GiveItems>([](auto original) {
+        enter_level();
+        original();
+    });
+    mod.hook<openrac::rac3::Moby_RecordDeath>(
+        [](auto original, std::uint32_t moby, std::int32_t hit, std::int32_t killer) {
+            before_record_death(moby);
+            original(moby, hit, killer);
+            after_record_death(moby);
+        });
+}
+
+void load(openrac::Mod& mod) {
+    g_rac3 = mod.game() == "rac3";
+    if (!g_rac3 && mod.game() != "rac2") throw openrac::Error("Encore is for Going Commando and Up Your Arsenal");
+    for (const Disc& d : kDiscs) {
+        if (mod.game() == d.game && mod.version() == d.version) g.disc = &d;
+    }
+    if (g.disc == nullptr) throw openrac::Error("Encore does not know this disc: " + std::string(mod.version()));
+    if (!mod.has_play()) throw openrac::Error("Encore needs OpenRAC with mod interface 1.9 or later");
+
+    g.mod = &mod;
+    g.builtin = encore::parse(g_rac3 ? kBuiltinRecipes3 : kBuiltinRecipes);
+    load_learned();
+    load_boss_groups();
+    mod.on_settings([] {
+        load_learned();
+        load_boss_groups();
+    });
+
+    if (g_rac3) hook_rac3(mod);
+    else hook_rac2(mod);
 
     mod.on_frame(&on_frame);
     mod.on_pad(&on_pad);
@@ -1421,10 +1732,10 @@ void load(openrac::Mod& mod) {
     log(g_label_ready ? "rematch prompt in Oxanium" : "rematch prompt in the game's HUD font (no overlay images here)");
     add_developer_menu(mod);
 
-    log(std::string("ready on ") + g.disc->version + ": dev options " + (dev() ? "on" : "off") + ", rematch '" + rematch_setting()
+    log(std::string("ready on ") + g.disc->game + " " + g.disc->version + ": dev options " + (dev() ? "on" : "off") + ", rematch '" + rematch_setting()
         + "', " + std::to_string(g.learned.size()) + " planets learned");
 }
 
 }  // namespace
 
-OPENRAC_MOD_CPP("encore", "0.5.21", load)
+OPENRAC_MOD_CPP("encore", "0.6.0", load)

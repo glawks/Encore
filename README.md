@@ -1,11 +1,13 @@
-# Encore: boss rematches for Going Commando
+# Encore: boss rematches for Going Commando and Up Your Arsenal
 
-Encore is an OpenRAC mod for Ratchet & Clank: Going Commando (NTSC-U, PAL and NTSC-U v2.00) that
-lets you fight bosses you've already beaten, as often as you like. Press **`**, open the **Encore**
+Encore is an OpenRAC mod for Ratchet & Clank: Going Commando (NTSC-U, PAL and NTSC-U v2.00) and
+Ratchet & Clank: Up Your Arsenal (NTSC-U and PAL) that lets you fight bosses you've already beaten, as often as you like. Press **`**, open the **Encore**
 tab, choose **Rematch boss now**, and the planet reloads with its boss waiting, with Ratchet dropped
 just before the fight where a start spot is known.
 
-## Boss status (0.5.16)
+## Boss status
+
+### Going Commando
 
 | Planet | Boss | Status | Notes |
 |---|---|---|---|
@@ -17,6 +19,26 @@ just before the fight where a start spot is known.
 | Maktar, Joba | Arena fights | Not covered | Use the arenas themselves |
 | Dobbo, Damosel Orbit | Giant Clank fights | Not covered | Repeatable in the game anyway |
 | Yeedil | Protopet | Not covered | |
+
+### Up Your Arsenal (0.6.0)
+
+**None of these has been tried in the real game yet.** They follow the decompiled code of each fight.
+
+| Planet | Boss | What brings the boss back |
+|---|---|---|
+| Florana | Qwark, on the Path of Death | Story bytes 05 to 07, both halves' groups and kill counts |
+| Daxx | The gunship | Its group and kill count |
+| Tyhrranosis | Momma Tyhrranoid | Story bytes 3c and 3d, kill count, the group her variables name |
+| Kerwan | Giant Klunk | Story byte 28, his and the fight controller's groups |
+| Obani Draco | Courtney Gears | Story bytes 2d and d5, her and the fight controller's groups |
+| Holostar | The boss of Clank's film | Story bytes 32 and c2, both halves' groups. Use *Rematch boss now* on Ratchet's part: it goes to Clank's |
+| Final fight | Dr. Nefarious, then the Biobliterator | Story byte 2f, both bosses' groups and kill counts |
+
+- No rematch starts or points are built in: you land at the ship. Set them with the menu rows below.
+- A rematch borrows from your save: the flags it puts back are given back when you leave the planet,
+  or 15 seconds after you win. If you save (or the game autosaves) during the fight and quit, that
+  save has the boss unbeaten until you beat him again.
+- Annihilation Nation and the Vid-Comics are not covered: the game lets you repeat them.
 
 Other bosses Encore doesn't know yet can be learned: beat one with Encore running (or choose
 *Learn the boss just beaten*), and the recipe is saved in the `learned` setting. Share that line
@@ -107,7 +129,9 @@ repository's link in the launcher. Check a download with
 ## Tests
 
 - `tests/test_recipes.cpp`: the recipe text (shared with the Luau version), merging, and learning.
-- `tests/host_test.cpp`: loads the built library into a fake OpenRAC with a pretend game memory and
+- `tests/test_placed_mobys.cpp`: Up Your Arsenal's level data reader, damaged data too.
+- `tests/host_test_rac3.cpp`: the built library playing Up Your Arsenal in a fake OpenRAC, on both discs.
+- `tests/host_test.cpp`: the same for Going Commando. It loads the built library into a fake OpenRAC with a pretend game memory and
   moby table. It covers Rematch now and Learn from OpenRAC's menu, the Endako and Oozla group resets
   on a boss's first update only, classes and planets that aren't touched, learning the Endako boss
   and rematching him, reloads after a death, and refusing while a level loads.
@@ -118,7 +142,8 @@ The bosses marked tested in the table were checked by hand in the real game.
 
 See `src/encore.cpp`'s header. In short: progress flags are put back as the level starts loading
 (the Level_Load hook), and the moby update gate (on_moby_update) clears a boss's group bit just
-before his first update. The gate belongs to one mod at a time. If another mod (multiplayer, for
+before his first update. (Up Your Arsenal needs no gate: the boss's groups are read from the level's
+packed data and put back before the level makes its mobys.) The gate belongs to one mod at a time. If another mod (multiplayer, for
 example) has it, the automatic Oozla and Endako reset is off and the recipes still work.
 
 License: GPL-3.0-or-later.

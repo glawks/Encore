@@ -2,9 +2,9 @@
   "format": 2,
   "id": "encore",
   "name": "Encore: boss rematches",
-  "version": "0.5.21",
+  "version": "0.6.0",
   "author": "glawks",
-  "description": "Fight Going Commando's bosses again, as often as you like. Open OpenRAC's menu (the ` key), go to the Encore tab and choose Rematch boss now: the planet reloads with its boss waiting, and Ratchet is put just before the fight. Built in: both Oozla Swamp Monsters, Endako, Siberius's thief and Snivelak. Once a boss is beaten, a prompt by his arena offers the rematch too. Other bosses are learned once when beaten.",
+  "description": "Fight the bosses of Going Commando and Up Your Arsenal again, as often as you like. Open OpenRAC's menu (the ` key), go to the Encore tab and choose Rematch boss now: the planet reloads with its boss waiting. Going Commando: both Oozla Swamp Monsters, Endako, Siberius's thief and Snivelak, with a prompt by each arena once the boss is beaten. Up Your Arsenal (new, not yet tested in the game): Florana, Daxx, Tyhrranosis, Kerwan, Obani Draco, Holostar and the final fight.",
   "license": "GPL-3.0-or-later",
   "api": "1.15",
   "multiplayer": "gameplay",
@@ -13,6 +13,10 @@
       "ntsc",
       "pal",
       "ntsc2"
+    ],
+    "rac3": [
+      "pal",
+      "ntsc"
     ]
   },
   "assets": "assets",
@@ -20,7 +24,10 @@
     "rac2.level.load",
     "rac2.moby.record_death",
     "rac2.moby.box_breaker_pickup.update",
-    "rac2.planet.unlock"
+    "rac2.planet.unlock",
+    "rac3.level.load",
+    "rac3.level.give_items",
+    "rac3.moby.record_death"
   ],
   "settings": [
     {
@@ -65,7 +72,60 @@
         }
       ],
       "description": "Dev option, ignored unless Enable dev options is on. Planets whose boss comes back every time you land there. Leave it Off to use the rematch prompts: a landing reset brings the boss back, so his prompt and glow go away. Rematch boss now, in OpenRAC's menu, works on any planet whatever this says.",
-      "multiplayer": "host"
+      "multiplayer": "host",
+      "games": [
+        "rac2"
+      ]
+    },
+    {
+      "key": "rematch_rac3",
+      "name": "Rematch",
+      "type": "choice",
+      "default": "off",
+      "section": "Dev settings",
+      "choices": [
+        {
+          "value": "off",
+          "name": "Off"
+        },
+        {
+          "value": "all",
+          "name": "Every boss the mod knows"
+        },
+        {
+          "value": "2",
+          "name": "Florana"
+        },
+        {
+          "value": "5",
+          "name": "Daxx"
+        },
+        {
+          "value": "9",
+          "name": "Tyhrranosis"
+        },
+        {
+          "value": "16",
+          "name": "Kerwan"
+        },
+        {
+          "value": "20",
+          "name": "The final fight"
+        },
+        {
+          "value": "21",
+          "name": "Obani Draco"
+        },
+        {
+          "value": "23",
+          "name": "Holostar (Clank's lot)"
+        }
+      ],
+      "description": "Dev option, ignored unless Enable dev options is on. Planets whose boss comes back every time you land there. Leave it Off to use the rematch prompts: a landing reset brings the boss back, so his prompt and glow go away. Rematch boss now, in OpenRAC's menu, works on any planet whatever this says.",
+      "multiplayer": "host",
+      "games": [
+        "rac3"
+      ]
     },
     {
       "key": "learn",
@@ -84,7 +144,23 @@
       "max_length": 4000,
       "section": "Dev settings",
       "description": "Dev option, ignored unless Enable dev options is on. Filled in by the mod: the flags it learned, per planet. Clear it to forget them. Share it to give a friend your bosses.",
-      "multiplayer": "own"
+      "multiplayer": "own",
+      "games": [
+        "rac2"
+      ]
+    },
+    {
+      "key": "learned_rac3",
+      "name": "Learned bosses",
+      "type": "string",
+      "default": "",
+      "max_length": 4000,
+      "section": "Dev settings",
+      "description": "Dev option, ignored unless Enable dev options is on. Filled in by the mod: the flags it learned, per planet. Clear it to forget them. Share it to give a friend your bosses.",
+      "multiplayer": "own",
+      "games": [
+        "rac3"
+      ]
     },
     {
       "key": "boss_groups",
@@ -94,7 +170,23 @@
       "max_length": 400,
       "section": "Dev settings",
       "description": "Filled in by the mod: a boss's own object group in the level (planet or planet.boss, then the group), learned when he is first beaten, for bosses it doesn't know yet. Whether he is beaten is read from your save, so the rematch prompt follows the save you play.",
-      "multiplayer": "own"
+      "multiplayer": "own",
+      "games": [
+        "rac2"
+      ]
+    },
+    {
+      "key": "boss_groups_rac3",
+      "name": "Boss groups",
+      "type": "string",
+      "default": "",
+      "max_length": 400,
+      "section": "Dev settings",
+      "description": "Filled in by the mod: a boss's own object group in the level (planet or planet.boss, then the group), learned when he is first beaten, for bosses it doesn't know yet. Whether he is beaten is read from your save, so the rematch prompt follows the save you play.",
+      "multiplayer": "own",
+      "games": [
+        "rac3"
+      ]
     },
     {
       "key": "verbose",

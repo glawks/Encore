@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0
+
+- Up Your Arsenal (PAL and NTSC-U): rematches with the bosses of Florana, Daxx, Tyhrranosis, Kerwan, Obani Draco and Holostar, and the final fight. Made from rac3-decomp and tested against a fake OpenRAC only: **not yet tried in the real game**. The same menu, prompt, starts and points as in Going Commando; no rematch starts or points are built in yet, so you land at the ship until you set one.
+- There, a boss's uid and object groups are read from the level's own data as it loads, so he can be brought back on a save that beat him long ago, with nothing to learn first.
+- There, what a rematch puts back in the save is given back when you leave the planet, or 15 seconds after the win, so a rematch you don't finish doesn't undo your progress. A save made during the fight still has the boss unbeaten.
+- Holostar's boss is fought as Clank on another level: Rematch boss now on Ratchet's part goes there.
+- The settings that name planets have one of their own for Up Your Arsenal, as the two games number planets differently. Going Commando's keep their names, and its rematches are unchanged.
+
 ## 0.5.21
 
 - Fixed (0.5.20 regression): the Siberius thief's rematch prompt never showed after a real win. 0.5.20 read her own group 3, which the chase does not leave done; 0.5.19 only showed it from the shared "beaten" list. She now counts as beaten while Tabora is unlocked (her win's Planet_Unlock), in the save played, and not while Encore has Tabora hidden for her rematch.
